@@ -163,6 +163,7 @@ export function FashionPDPDesktop(props: FashionPDPMobileProps) {
             {props.offers.length > 1 ? (
               <BeautyMobileSellerPicker
                 offers={props.offers}
+                product={props.sellerProduct}
                 selectedVariant={props.selectedVariant}
                 selectedOfferId={props.selectedOfferId}
                 bestPriceOfferId={props.bestPriceOfferId}

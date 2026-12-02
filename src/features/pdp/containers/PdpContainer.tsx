@@ -114,6 +114,7 @@ import {
   isSamePdpListing,
   resolveCheckoutTarget,
   resolvePdpSelectionPrice,
+  resolvePdpOfferPricing,
 } from '@/lib/pdpPurchaseFlow';
 import { resolveHostedCheckoutUrl } from '@/lib/ucpCheckout';
 import { useIsDesktop } from '@/features/pdp/hooks/useIsDesktop';
@@ -2083,7 +2084,7 @@ export function PdpContainer({
     : !selectionPrice && !canVisitUnpricedRetailer ? 'Current price unavailable for checkout' : undefined);
   // Another verified seller can sell a size the page seller cannot; its own offer variant decides.
   const selectedOfferIsOtherSeller = Boolean(selectedOffer &&
-    !isSamePdpListing(payload.product, selectedOffer.merchant_id, selectedOffer.product_id));
+    !isSamePdpListing(payload.product, effectiveMerchantId, effectiveProductId));
   const selectedCurrentMoneyUnavailable = !selectionProofMatches || commerceUnavailable ||
     (!selectionPrice && !canVisitUnpricedRetailer) ||
     (!selectedOfferIsOtherSeller && isPurchaseUnavailable(selectedVariant)) ||
@@ -2122,7 +2123,7 @@ export function PdpContainer({
     const ranked = offers
       .map((offer) => ({
         offerId: offer.offer_id,
-        total: resolveOfferPricing(offer, selectedVariant).totalAmount,
+        total: resolvePdpOfferPricing(offer, selectedVariant, payload.product).totalAmount,
       }))
       .filter(
         (entry): entry is { offerId: string; total: number } =>
@@ -2134,8 +2135,8 @@ export function PdpContainer({
         if (b.offerId === payload.best_price_offer_id) return 1;
         return a.offerId.localeCompare(b.offerId);
       });
-    return ranked[0]?.offerId || payload.best_price_offer_id;
-  }, [offers, payload.best_price_offer_id, selectedVariant]);
+    return ranked[0]?.offerId;
+  }, [offers, payload.best_price_offer_id, payload.product, selectedVariant]);
   const offerDebugEnabled = useMemo(() => {
     if (typeof window === 'undefined') return false;
     const params = new URLSearchParams(window.location.search);
@@ -4434,6 +4435,7 @@ export function PdpContainer({
         selectedVariant={selectedVariant}
         selectedOfferId={selectedOffer?.offer_id || null}
         bestPriceOfferId={variantAwareBestPriceOfferId || payload.best_price_offer_id || null}
+        sellerProduct={payload.product}
         primaryMerchantId={payload.product.merchant_id || null}
         onSelectOffer={(offerId) => {
           setSelectedOfferId(offerId);
@@ -4724,6 +4726,7 @@ export function PdpContainer({
         selectedVariant={selectedVariant}
         selectedOfferId={selectedOffer?.offer_id || null}
         bestPriceOfferId={variantAwareBestPriceOfferId || payload.best_price_offer_id || null}
+        sellerProduct={payload.product}
         primaryMerchantId={payload.product.merchant_id || null}
         onSelectOffer={(offerId) => {
           setSelectedOfferId(offerId);
@@ -4882,6 +4885,7 @@ export function PdpContainer({
         selectedVariant={selectedVariant}
         selectedOfferId={selectedOffer?.offer_id || null}
         bestPriceOfferId={variantAwareBestPriceOfferId || payload.best_price_offer_id || null}
+        sellerProduct={payload.product}
         primaryMerchantId={payload.product.merchant_id || null}
         onSelectOffer={(offerId) => {
           setSelectedOfferId(offerId);
@@ -5025,6 +5029,7 @@ export function PdpContainer({
         selectedVariant={selectedVariant}
         selectedOfferId={selectedOffer?.offer_id || null}
         bestPriceOfferId={variantAwareBestPriceOfferId || payload.best_price_offer_id || null}
+        sellerProduct={payload.product}
         primaryMerchantId={payload.product.merchant_id || null}
         onSelectOffer={(offerId) => {
           setSelectedOfferId(offerId);
@@ -6181,6 +6186,7 @@ export function PdpContainer({
         }}
       />
       <OfferSheet
+        product={payload.product}
         open={showOfferSheet}
         offers={offers}
         selectedOfferId={selectedOfferId}

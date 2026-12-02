@@ -17,6 +17,10 @@ describe('offer pricing', () => {
     expect(resolveOfferPricing(offer, null)).toMatchObject({ itemAmount: null, totalAmount: null });
     expect(resolveOfferPricing({ ...offer, price_verification: 'verified' }, null))
       .toMatchObject({ itemAmount: 0, totalAmount: 4 });
+    const exact = { variant_id: 'v', title: '30 mL', price: { current: offer.price } };
+    const pagePrice = { amount: 20, currency: 'SGD' };
+    expect(resolveOfferPricing({ ...offer, variants: [exact], price_verification: 'verified' },
+      exact, { variant: pagePrice })).toMatchObject({ itemAmount: 0, totalAmount: 4 });
   });
 });
 

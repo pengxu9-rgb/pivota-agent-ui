@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from 'react';
 import type { Offer, Variant } from '@/features/pdp/types';
-import { resolveOfferPricing } from '@/features/pdp/utils/offerVariantMatching';
+import { resolvePdpOfferPricing, type PurchaseFlowProduct } from '@/lib/pdpPurchaseFlow';
 import { cn } from '@/lib/utils';
 import { formatMoney } from '@/features/pdp/utils/formatMoney';
 
@@ -15,13 +15,14 @@ import { formatMoney } from '@/features/pdp/utils/formatMoney';
  *   rest in the same card style. Out-of-stock rows render disabled.
  *
  * Commerce logic (carried over from prior codex review): row prices use
- * variant-aware resolveOfferPricing().totalAmount so they agree with the PDP
+ * variant-aware seller totals so they agree with the PDP
  * headline; the primary visible card is the *selected* offer (not just the
  * recommended one) so the visible row always matches what Buy Now will use.
  */
 
-function offerInStock(offer: Offer, selectedVariant: Variant | null): boolean {
-  const pricing = resolveOfferPricing(offer, selectedVariant);
+type SellerPricing = ReturnType<typeof resolvePdpOfferPricing>;
+
+function offerInStock(offer: Offer, pricing: SellerPricing): boolean {
   if (pricing.currentMoneyUnavailable) return false;
   if (typeof offer.inventory?.in_stock === 'boolean') return offer.inventory.in_stock;
   const fallback = (offer as any).in_stock;
@@ -74,8 +75,7 @@ export function displayMerchantLabel(offer: Offer): string {
   return 'Seller';
 }
 
-function rowPrice(offer: Offer, selectedVariant: Variant | null) {
-  const pricing = resolveOfferPricing(offer, selectedVariant ?? null);
+function rowPrice(pricing: SellerPricing) {
   if (pricing.priceUnverified) return 'Price not verified';
   if (pricing.currentMoneyUnavailable) return 'Price unavailable';
   return formatMoney(pricing.totalAmount, pricing.currency) || 'Price unavailable';
@@ -83,14 +83,14 @@ function rowPrice(offer: Offer, selectedVariant: Variant | null) {
 
 function SellerCard({
   offer,
-  selectedVariant,
+  pricing,
   selected,
   tag,
   inStock,
   onClick,
 }: {
   offer: Offer;
-  selectedVariant: Variant | null;
+  pricing: SellerPricing;
   selected: boolean;
   tag: string | null;
   inStock: boolean;
@@ -137,7 +137,7 @@ function SellerCard({
         </div>
       </div>
       <div className="flex-shrink-0 text-[15px] font-bold text-foreground">
-        {rowPrice(offer, selectedVariant)}
+        {rowPrice(pricing)}
       </div>
     </button>
   );
@@ -145,6 +145,7 @@ function SellerCard({
 
 export function BeautyMobileSellerPicker({
   offers,
+  product,
   selectedVariant,
   selectedOfferId,
   bestPriceOfferId,
@@ -152,41 +153,31 @@ export function BeautyMobileSellerPicker({
   onSelect,
 }: {
   offers: Offer[];
+  product?: PurchaseFlowProduct;
   selectedVariant: Variant | null;
   selectedOfferId: string | null;
   bestPriceOfferId: string | null;
   primaryMerchantId: string | null;
   onSelect: (offerId: string) => void;
 }) {
-  const recommendedIdx = useMemo(() => {
-    let bestIdx = -1;
-    let bestPrice = Number.POSITIVE_INFINITY;
-    for (let i = 0; i < offers.length; i += 1) {
-      const o = offers[i];
-      if (!offerInStock(o, selectedVariant)) continue;
-      const amount = resolveOfferPricing(o, selectedVariant).totalAmount;
-      if (amount == null) continue;
-      if (o.offer_id === bestPriceOfferId) return i;
-      if (amount < bestPrice) {
-        bestPrice = amount;
-        bestIdx = i;
-      }
-    }
-    return bestIdx;
-  }, [offers, bestPriceOfferId, selectedVariant]);
-
+  const rows = useMemo(() => offers.map((offer) => {
+    const pricing = resolvePdpOfferPricing(offer, selectedVariant, product);
+    return { offer, pricing, inStock: offerInStock(offer, pricing) };
+  }), [offers, selectedVariant, product]);
   const [expanded, setExpanded] = useState(false);
+  if (!rows.length) return null;
 
-  if (!offers.length) return null;
-
-  const recommendedOffer = offers[recommendedIdx] ?? offers[0];
-  const pricedBestOfferId = offers[recommendedIdx]?.offer_id === bestPriceOfferId ? bestPriceOfferId : null;
-  const effectiveSelectedId = selectedOfferId || recommendedOffer.offer_id;
-  const primaryIdx = offers.findIndex((o) => o.offer_id === effectiveSelectedId);
-  const primary = primaryIdx >= 0 ? offers[primaryIdx] : recommendedOffer;
-  const primaryEffectiveIdx = primaryIdx >= 0 ? primaryIdx : offers.indexOf(recommendedOffer);
-  const others = offers.filter((_, i) => i !== primaryEffectiveIdx);
-  const inStockCount = offers.reduce((acc, o) => acc + (offerInStock(o, selectedVariant) ? 1 : 0), 0);
+  const pricedRows = rows.filter((row) => row.inStock && row.pricing.totalAmount != null);
+  const [best] = pricedRows.sort((a, b) => {
+    const difference = a.pricing.totalAmount! - b.pricing.totalAmount!;
+    if (difference) return difference;
+    return Number(b.offer.offer_id === bestPriceOfferId) - Number(a.offer.offer_id === bestPriceOfferId);
+  });
+  const primary = rows.find((row) => row.offer.offer_id === selectedOfferId) ?? best ?? rows[0];
+  const effectiveSelectedId = selectedOfferId || primary.offer.offer_id;
+  const pricedBestOfferId = best?.offer.offer_id === bestPriceOfferId ? bestPriceOfferId : null;
+  const others = rows.filter((row) => row !== primary);
+  const inStockCount = rows.filter((row) => row.inStock).length;
 
   return (
     <section className="mx-4 mt-3.5">
@@ -201,12 +192,12 @@ export function BeautyMobileSellerPicker({
 
       <div className="flex flex-col gap-1.5">
         <SellerCard
-          offer={primary}
-          selectedVariant={selectedVariant}
-          selected={effectiveSelectedId === primary.offer_id}
-          tag={offerInStock(primary, selectedVariant) ? offerTag(primary, pricedBestOfferId, primaryMerchantId) : null}
-          inStock={offerInStock(primary, selectedVariant)}
-          onClick={() => onSelect(primary.offer_id)}
+          offer={primary.offer}
+          pricing={primary.pricing}
+          selected={effectiveSelectedId === primary.offer.offer_id}
+          tag={primary.inStock ? offerTag(primary.offer, pricedBestOfferId, primaryMerchantId) : null}
+          inStock={primary.inStock}
+          onClick={() => onSelect(primary.offer.offer_id)}
         />
         {/*
           All non-primary rows stay in the DOM regardless of `expanded`
@@ -218,14 +209,14 @@ export function BeautyMobileSellerPicker({
         */}
         {others.length > 0 ? (
           <div className={cn('flex-col gap-1.5', expanded ? 'flex' : 'hidden')}>
-            {others.map((offer) => (
+            {others.map(({ offer, pricing, inStock }) => (
               <SellerCard
                 key={offer.offer_id}
                 offer={offer}
-                selectedVariant={selectedVariant}
+                pricing={pricing}
                 selected={effectiveSelectedId === offer.offer_id}
-                tag={offerInStock(offer, selectedVariant) ? offerTag(offer, pricedBestOfferId, primaryMerchantId) : null}
-                inStock={offerInStock(offer, selectedVariant)}
+                tag={inStock ? offerTag(offer, pricedBestOfferId, primaryMerchantId) : null}
+                inStock={inStock}
                 onClick={() => onSelect(offer.offer_id)}
               />
             ))}

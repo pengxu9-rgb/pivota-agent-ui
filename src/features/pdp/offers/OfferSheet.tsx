@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from 'react';
 import type { Offer, Variant } from '@/features/pdp/types';
 import { cn } from '@/lib/utils';
 import { ResponsiveSheet } from '@/features/pdp/components/ResponsiveSheet';
-import { resolveOfferPricing } from '@/features/pdp/utils/offerVariantMatching';
+import { resolvePdpOfferPricing, type PurchaseFlowProduct } from '@/lib/pdpPurchaseFlow';
 import { buildSavingsPresentation, getSummaryBadgeItems, type SavingsSummaryBadgeTone } from '@/lib/savingsPresentation';
 
 function formatPrice(amount: number, currency: string) {
@@ -67,6 +67,7 @@ export function OfferSheet({
   defaultOfferId,
   bestPriceOfferId,
   selectedVariant,
+  product,
   quantity = 1,
   onSelect,
   onClose,
@@ -77,6 +78,7 @@ export function OfferSheet({
   defaultOfferId?: string;
   bestPriceOfferId?: string;
   selectedVariant?: Variant | null;
+  product?: PurchaseFlowProduct;
   quantity?: number;
   onSelect: (offerId: string) => void;
   onClose: () => void;
@@ -91,9 +93,9 @@ export function OfferSheet({
     () =>
       offers.map((offer) => ({
         offer,
-        pricing: resolveOfferPricing(offer, selectedVariant),
+        pricing: resolvePdpOfferPricing(offer, selectedVariant, product),
       })),
-    [offers, selectedVariant],
+    [offers, selectedVariant, product],
   );
 
   const sortedOffers = useMemo(() => {

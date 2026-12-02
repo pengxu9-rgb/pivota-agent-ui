@@ -80,6 +80,7 @@ export type BeautyPDPMobileProps = {
   claims?: string[] | null;
   // sellers
   offers: Offer[];
+  sellerProduct?: React.ComponentProps<typeof BeautyMobileSellerPicker>['product'];
   selectedVariant: Variant | null;
   selectedOfferId: string | null;
   bestPriceOfferId: string | null;
@@ -358,6 +359,7 @@ export function BeautyPDPMobile(props: BeautyPDPMobileProps) {
           {props.offers.length > 1 ? (
             <BeautyMobileSellerPicker
               offers={props.offers}
+              product={props.sellerProduct}
               selectedVariant={props.selectedVariant}
               selectedOfferId={props.selectedOfferId}
               bestPriceOfferId={props.bestPriceOfferId}

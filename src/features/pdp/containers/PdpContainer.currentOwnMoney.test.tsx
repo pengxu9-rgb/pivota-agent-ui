@@ -146,6 +146,13 @@ describe('native canonical own-money consumer boundary', () => {
     expect(resolveCheckoutTarget(args)).toMatchObject({
       kind: 'checkout', checkoutItems: [{ variant_id: 'large', unit_price: 20, currency: 'USD' }],
     });
+    const offerWithoutProductId = { ...offer, product_id: undefined };
+    expect(resolveCheckoutTarget({ ...args, productId: undefined, offers: [offerWithoutProductId] })).toMatchObject({
+      kind: 'checkout', checkoutItems: [{ variant_id: 'large', unit_price: 20, currency: 'USD' }],
+    });
+    expect(resolvePdpSelectionPrice(offerWithoutProductId, large, product, {
+      merchantId: 'store', productId: 'another-listing',
+    })).toEqual({ unit: 12, total: 16, currency: 'USD' });
     const sellerLarge = { ...large, price: { current: { amount: 18, currency: 'USD' } } };
     expect(resolvePdpSelectionPrice({ ...offer, variants: [sellerLarge] }, large, product))
       .toEqual({ unit: 18, total: 22, currency: 'USD' });
@@ -291,6 +298,24 @@ describe('native canonical own-money consumer boundary', () => {
     expect(body).toMatchObject({ expected_unit_price_minor: 4900, expected_currency: 'USD', recover_only: false });
     expect(body.variant_id).toBeUndefined();
     expect(fetchMock.mock.calls.some(([url]) => url === '/api/reap-checkout/prepare')).toBe(false);
+  });
+
+  it('compares the selected size across sellers using each listing’s own price', async () => {
+    const product = { product_id: 'serum', merchant_id: 'shop-a' };
+    const large = { variant_id: 'large', title: '100 mL', price: { current: { amount: 20, currency: 'USD' } } };
+    const own = { offer_id: 'own', merchant_id: 'shop-a', merchant_name: 'First Shop', price: { amount: 12, currency: 'USD' } };
+    const other = { offer_id: 'other', merchant_id: 'shop-b', merchant_name: 'Second Shop', price: { amount: 18, currency: 'USD' } };
+    const offers = [own, other];
+    const view = render(<BeautyMobileSellerPicker offers={offers} selectedVariant={large} product={product}
+      selectedOfferId={null} bestPriceOfferId={own.offer_id} primaryMerchantId={null} onSelect={vi.fn()} />);
+    expect(screen.getByRole('button', { pressed: true })).toHaveTextContent('Second Shop');
+    expect(screen.getByText('$20')).toBeInTheDocument();
+    expect(screen.queryByText('$12')).toBeNull();
+
+    view.rerender(<OfferSheet open offers={offers} selectedOfferId={null} selectedVariant={large} product={product}
+      bestPriceOfferId={own.offer_id} onClose={vi.fn()} onSelect={vi.fn()} />);
+    expect(await screen.findByRole('button', { name: /First Shop/ })).toHaveTextContent('$20.00');
+    expect(screen.getByRole('button', { name: /Second Shop/ })).toHaveTextContent('Best price');
   });
 
   it('ranks a verified free offer ahead of an unpriced seller in both comparisons', async () => {

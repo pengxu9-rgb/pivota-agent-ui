@@ -1447,7 +1447,9 @@ export default function ProductDetailPage({ params, initialPayload, serviceRecom
           ? Object.fromEntries(purchaseVariant.options.map((o) => [o.name, o.value]))
           : undefined;
 
-      const price = resolvePdpSelectionPrice(offer, variant, pdpPayload.product);
+      const price = resolvePdpSelectionPrice(offer, variant, pdpPayload.product, {
+        merchantId: resolvedMerchantId, productId: resolvedProductId,
+      });
       if (!price) {
         toast.error('Current price unavailable for checkout.');
         return;
@@ -1574,7 +1576,9 @@ export default function ProductDetailPage({ params, initialPayload, serviceRecom
           ? Object.fromEntries(purchaseVariant.options.map((o) => [o.name, o.value]))
           : undefined;
 
-      const price = resolvePdpSelectionPrice(offer, variant, pdpPayload.product);
+      const price = resolvePdpSelectionPrice(offer, variant, pdpPayload.product, {
+        merchantId: resolvedMerchantId, productId: resolvedProductId,
+      });
       if (!price) {
         toast.error('Current price unavailable for checkout.');
         return;

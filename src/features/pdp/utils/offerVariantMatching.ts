@@ -231,7 +231,9 @@ export function resolveOfferPricing(
   const verifiedFree = offer?.price_verification === 'verified' && offer.price?.amount === 0 &&
     /^[A-Z]{3}$/.test(offer.price.currency);
   const matched = matchedVariant?.price?.current;
-  const matchedAmount = positiveAmount(matched?.amount);
+  const matchedAmount = verifiedFree && matched?.amount === 0 && matched.currency === offerCurrency
+    ? 0
+    : positiveAmount(matched?.amount);
   const selectedAmount = positiveAmount(ownListingPrices?.variant?.amount);
   const productAmount = positiveAmount(ownListingPrices?.product?.amount);
   // A seller row may carry the starting price of the listing even when the selected size costs more.
