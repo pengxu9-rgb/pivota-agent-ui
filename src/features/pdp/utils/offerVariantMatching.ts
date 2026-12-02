@@ -234,8 +234,11 @@ export function resolveOfferPricing(
   const matchedAmount = verifiedFree && matched?.amount === 0 && matched.currency === offerCurrency
     ? 0
     : positiveAmount(matched?.amount);
-  const selectedAmount = positiveAmount(ownListingPrices?.variant?.amount);
-  const productAmount = positiveAmount(ownListingPrices?.product?.amount);
+  // A seller can publish its own variant set even on the canonical listing. When none
+  // matches the page selection, only that seller's offer can price the handoff.
+  const usePagePrice = !offer?.variants?.length || matchedVariant != null;
+  const selectedAmount = usePagePrice ? positiveAmount(ownListingPrices?.variant?.amount) : null;
+  const productAmount = usePagePrice ? positiveAmount(ownListingPrices?.product?.amount) : null;
   // A seller row may carry the starting price of the listing even when the selected size costs more.
   const offerUnit = verifiedFree ? 0 : offerAmount;
   const itemAmount = currentMoneyUnavailable ? null : matchedAmount ?? selectedAmount ?? offerUnit ?? productAmount;
