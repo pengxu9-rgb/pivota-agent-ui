@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from 'react';
 import type { Offer, Variant } from '@/features/pdp/types';
 import { cn } from '@/lib/utils';
 import { ResponsiveSheet } from '@/features/pdp/components/ResponsiveSheet';
-import { resolveOfferPricing } from '@/features/pdp/utils/offerVariantMatching';
+import { resolvePdpOfferPricing, type PurchaseFlowProduct } from '@/lib/pdpPurchaseFlow';
 import { buildSavingsPresentation, getSummaryBadgeItems, type SavingsSummaryBadgeTone } from '@/lib/savingsPresentation';
 
 function formatPrice(amount: number, currency: string) {
@@ -67,6 +67,7 @@ export function OfferSheet({
   defaultOfferId,
   bestPriceOfferId,
   selectedVariant,
+  product,
   quantity = 1,
   onSelect,
   onClose,
@@ -77,6 +78,7 @@ export function OfferSheet({
   defaultOfferId?: string;
   bestPriceOfferId?: string;
   selectedVariant?: Variant | null;
+  product?: PurchaseFlowProduct;
   quantity?: number;
   onSelect: (offerId: string) => void;
   onClose: () => void;
@@ -91,9 +93,9 @@ export function OfferSheet({
     () =>
       offers.map((offer) => ({
         offer,
-        pricing: resolveOfferPricing(offer, selectedVariant),
+        pricing: resolvePdpOfferPricing(offer, selectedVariant, product),
       })),
-    [offers, selectedVariant],
+    [offers, selectedVariant, product],
   );
 
   const sortedOffers = useMemo(() => {
@@ -129,7 +131,7 @@ export function OfferSheet({
         if (b.offerId === bestPriceOfferId) return 1;
         return a.offerId.localeCompare(b.offerId);
       });
-    return ranked[0]?.offerId || bestPriceOfferId;
+    return ranked[0]?.offerId;
   }, [bestPriceOfferId, resolvedOffers]);
 
   if (!mounted) return null;
@@ -139,17 +141,12 @@ export function OfferSheet({
       <div className="px-4 py-4 space-y-3">
         {sortedOffers.map(({ offer, pricing }) => {
           const isSelected = offer.offer_id === selectedOfferId;
-          const isDefault = !pricing.currentMoneyUnavailable && defaultOfferId && offer.offer_id === defaultOfferId;
-          const isBestPrice = !pricing.currentMoneyUnavailable && resolvedBestPriceOfferId && offer.offer_id === resolvedBestPriceOfferId;
-          const total =
-            typeof pricing.totalAmount === 'number' && Number.isFinite(pricing.totalAmount)
-              ? pricing.totalAmount
-              : pricing.currentMoneyUnavailable ? Number.NaN : 0;
-          const itemAmount =
-            typeof pricing.itemAmount === 'number' && Number.isFinite(pricing.itemAmount)
-              ? pricing.itemAmount
-              : pricing.currentMoneyUnavailable ? Number.NaN : 0;
-          const currency = pricing.currency || offer.price.currency || 'USD';
+          const hasPrice = pricing.totalAmount != null;
+          const isDefault = hasPrice && defaultOfferId && offer.offer_id === defaultOfferId;
+          const isBestPrice = resolvedBestPriceOfferId && offer.offer_id === resolvedBestPriceOfferId;
+          const total = pricing.totalAmount ?? Number.NaN;
+          const itemAmount = pricing.itemAmount ?? Number.NaN;
+          const currency = pricing.currency;
           const eta = offer.shipping?.eta_days_range;
           const returns = offer.returns;
           const sellerLabel = getSellerLabel(offer);
@@ -166,8 +163,8 @@ export function OfferSheet({
             pricing: { total, currency },
             currency,
           });
-          const savingsBadges = pricing.currentMoneyUnavailable ? [] : getSummaryBadgeItems(savings, 3);
-          const hasCartValue = !pricing.currentMoneyUnavailable && savings.cartUnlocks.some((item) => item.status === 'available');
+          const savingsBadges = hasPrice ? getSummaryBadgeItems(savings, 3) : [];
+          const hasCartValue = hasPrice && savings.cartUnlocks.some((item) => item.status === 'available');
 
           return (
             <button

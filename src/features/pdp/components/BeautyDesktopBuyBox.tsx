@@ -56,7 +56,8 @@ export function BeautyDesktopBuyBox({
   const formattedTotal = formatMoney(total, currency);
   const retailerLabel = String(externalRetailerLabel || '').trim();
   const externalCtaLabel = `View at ${retailerLabel || 'retailer'}`;
-  const reapMode = isExternalPurchase && Boolean(reapCheckout);
+  const reapMode = isExternalPurchase && Boolean(reapCheckout) && Boolean(formattedTotal);
+  const externalButtonLabel = formattedTotal ? `${externalCtaLabel} · ${formattedTotal}` : externalCtaLabel;
 
   return (
     <div className="mt-5 px-[18px]">
@@ -146,7 +147,7 @@ export function BeautyDesktopBuyBox({
           type="button"
           onClick={onBuyNow}
           disabled={disabled}
-          aria-label={isExternalPurchase ? `${externalCtaLabel} · ${formattedTotal}` : undefined}
+          aria-label={isExternalPurchase ? externalButtonLabel : undefined}
           className={cn(
             'flex h-[50px] min-w-0 flex-1 items-center justify-center gap-1.5 rounded-full text-[15px] font-semibold text-white',
             isExternalPurchase
@@ -159,7 +160,7 @@ export function BeautyDesktopBuyBox({
           {isExternalPurchase ? (
             <>
               <span className="min-w-0 truncate">{externalCtaLabel}</span>
-              <span className="shrink-0">· {formattedTotal}</span>
+              {formattedTotal ? <span className="shrink-0">· {formattedTotal}</span> : null}
               <ExternalLink className="h-4 w-4 shrink-0" aria-hidden="true" />
             </>
           ) : (

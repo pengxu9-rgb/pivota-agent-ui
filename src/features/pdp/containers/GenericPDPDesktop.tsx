@@ -113,6 +113,7 @@ export function GenericPDPDesktop(props: GenericPDPMobileProps) {
             {props.offers.length > 1 ? (
               <BeautyMobileSellerPicker
                 offers={props.offers}
+                product={props.sellerProduct}
                 selectedVariant={props.selectedVariant}
                 selectedOfferId={props.selectedOfferId}
                 bestPriceOfferId={props.bestPriceOfferId}

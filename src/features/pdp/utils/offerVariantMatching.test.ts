@@ -4,10 +4,25 @@ import type { Offer, Variant } from '@/features/pdp/types';
 import {
   findMatchingOfferVariant,
   offerVariantInStock,
+  resolveOfferPricing,
   resolveReapPurchaseMoney,
   sameVariantId,
   shopifyVariantNumber,
 } from '@/features/pdp/utils/offerVariantMatching';
+
+describe('offer pricing', () => {
+  it('never turns shipping fees into the price of an unpriced item', () => {
+    const offer: Offer = { offer_id: 'id', merchant_id: 'store', price: { amount: 0, currency: 'SGD' },
+      shipping: { cost: { amount: 4, currency: 'SGD' } } };
+    expect(resolveOfferPricing(offer, null)).toMatchObject({ itemAmount: null, totalAmount: null });
+    expect(resolveOfferPricing({ ...offer, price_verification: 'verified' }, null))
+      .toMatchObject({ itemAmount: 0, totalAmount: 4 });
+    const exact = { variant_id: 'v', title: '30 mL', price: { current: offer.price } };
+    const pagePrice = { amount: 20, currency: 'SGD' };
+    expect(resolveOfferPricing({ ...offer, variants: [exact], price_verification: 'verified' },
+      exact, { variant: pagePrice })).toMatchObject({ itemAmount: 0, totalAmount: 4 });
+  });
+});
 
 describe('findMatchingOfferVariant', () => {
   it('matches seller variants by normalized option values', () => {

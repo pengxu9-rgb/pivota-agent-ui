@@ -1,5 +1,6 @@
 import type { Offer, Variant } from '@/features/pdp/types';
-import { findMatchingOfferVariant } from '@/features/pdp/utils/offerVariantMatching';
+import { extractMoneyCurrency } from '@/lib/price';
+import { findMatchingOfferVariant, resolveOfferPricing } from '@/features/pdp/utils/offerVariantMatching';
 import {
   isExternalAgentEntry,
   resolveExternalAgentHomeUrl,
@@ -20,6 +21,7 @@ type ProductPriceLike =
 
 export type PurchaseFlowProduct = {
   product_id: string;
+  source_product_id?: string;
   merchant_id?: string | null;
   title?: string | null;
   image_url?: string | null;
@@ -69,7 +71,7 @@ export type CheckoutTargetResult =
     }
   | {
       kind: 'error';
-      code: 'MISSING_INFO' | 'MISSING_REDIRECT' | 'VARIANT_UNAVAILABLE';
+      code: 'MISSING_INFO' | 'MISSING_REDIRECT' | 'VARIANT_UNAVAILABLE' | 'PRICE_UNAVAILABLE';
     };
 
 function normalizeHttpUrl(value: unknown): string | null {
@@ -306,9 +308,7 @@ export function resolveOfferVariantForCheckout(args: {
     };
   }
 
-  const sameMerchant = args.merchantId === String(args.product.merchant_id || '').trim();
-  const sameProduct = args.productId === String(args.product.product_id || '').trim();
-  if (sameMerchant && sameProduct) return args.variant;
+  if (isSamePdpListing(args.product, args.merchantId, args.productId)) return args.variant;
 
   const variants = Array.isArray(args.product.variants) ? args.product.variants : [];
   if (variants.length <= 1) {
@@ -321,19 +321,56 @@ export function resolveOfferVariantForCheckout(args: {
   return null;
 }
 
-function readProductPriceAmount(product: PurchaseFlowProduct): number {
-  const price = product.price;
-  if (typeof price === 'number') return price;
-  if (!price || typeof price !== 'object') return 0;
-  return Number(price.current?.amount ?? price.amount ?? 0) || 0;
+export function isSamePdpListing(
+  product: Pick<PurchaseFlowProduct, 'merchant_id' | 'product_id' | 'source_product_id'>,
+  merchantId?: string | null,
+  productId?: string | null,
+): boolean {
+  return Boolean(merchantId && merchantId === product.merchant_id && productId &&
+    (productId === product.product_id || productId === product.source_product_id));
 }
 
-function readProductCurrency(product: PurchaseFlowProduct): string {
-  const price = product.price;
-  if (price && typeof price === 'object') {
-    return String(price.current?.currency || price.currency || 'USD').trim() || 'USD';
+type ListingRef = { merchantId?: string | null; productId?: string | null };
+
+/** The displayed variant can supply a price only for its own seller and listing. */
+export function resolvePdpOfferPricing(
+  offer: Offer | null | undefined,
+  variant: Variant | null | undefined,
+  product?: PurchaseFlowProduct | null,
+  listing?: ListingRef,
+) {
+  if (!product || !variant) return resolveOfferPricing(offer, variant);
+  const merchantId = listing?.merchantId || offer?.merchant_id || product.merchant_id;
+  const productId = listing?.productId || offer?.product_id || product.product_id;
+  const ownListing = (!offer && !listing) || isSamePdpListing(product, merchantId, productId);
+  const target = !ownListing && variant.current_own_offer_status === 'unavailable'
+    ? { ...variant, current_own_offer_status: undefined }
+    : variant;
+  // An explicit checkout target must agree with the selected offer. The canonical and source IDs
+  // can both name this page’s listing.
+  if (offer && (offer.merchant_id !== merchantId ||
+    (offer.product_id && offer.product_id !== productId && !(ownListing &&
+      isSamePdpListing(product, offer.merchant_id, offer.product_id))))) {
+    return resolveOfferPricing(null, target);
   }
-  return 'USD';
+  const rawPrice = product.price;
+  const productAmount = typeof rawPrice === 'object' ? rawPrice?.current?.amount ?? rawPrice?.amount : rawPrice;
+  return resolveOfferPricing(offer, target, ownListing ? {
+    variant: variant.price?.current,
+    product: productAmount != null ? { amount: productAmount, currency: extractMoneyCurrency(rawPrice) } : undefined,
+  } : undefined);
+}
+
+export function resolvePdpSelectionPrice(
+  offer: Offer | null | undefined,
+  variant: Variant,
+  product: PurchaseFlowProduct,
+  listing?: ListingRef,
+): { unit: number; total: number; currency: string } | null {
+  const pricing = resolvePdpOfferPricing(offer, variant, product, listing);
+  return pricing.itemAmount != null && pricing.totalAmount != null
+    ? { unit: pricing.itemAmount, total: pricing.totalAmount, currency: pricing.currency }
+    : null;
 }
 
 export function resolveCheckoutTarget(args: {
@@ -346,16 +383,14 @@ export function resolveCheckoutTarget(args: {
   offerId?: string | null;
   searchParams: URLSearchParams;
 }): CheckoutTargetResult {
-  const resolvedMerchantId =
-    String(args.merchantId || args.product.merchant_id || '').trim();
-  const resolvedProductId =
-    String(args.productId || args.product.product_id || '').trim();
   const offers = Array.isArray(args.offers) ? args.offers : [];
   const offer =
     args.offerId && offers.length
       ? offers.find((entry) => String(entry.offer_id || '').trim() === String(args.offerId))
       : null;
 
+  const resolvedMerchantId = String(args.merchantId || offer?.merchant_id || args.product.merchant_id || '').trim();
+  const resolvedProductId = String(args.productId || offer?.product_id || args.product.product_id || '').trim();
   const offerRedirectUrl = offer ? getExternalRedirectUrlFromOffer(offer) : null;
   const offerIsExternal = offer
     ? isExternalCtaTarget({
@@ -414,16 +449,10 @@ export function resolveCheckoutTarget(args: {
       ? Object.fromEntries(purchaseVariant.options.map((option) => [option.name, option.value]))
       : undefined;
 
-  const offerItemPrice =
-    offer != null
-      ? Number(
-          purchaseVariant.price?.current.amount ??
-            offer.price?.amount ??
-            (offer as any)?.price_amount ??
-            (offer as any)?.price ??
-            0,
-        )
-      : undefined;
+  const price = resolvePdpSelectionPrice(offer, args.variant, args.product, {
+    merchantId: resolvedMerchantId, productId: resolvedProductId,
+  });
+  if (!price) return { kind: 'error', code: 'PRICE_UNAVAILABLE' };
 
   const checkoutItems: HostedCheckoutItem[] = [
     {
@@ -431,16 +460,8 @@ export function resolveCheckoutTarget(args: {
       merchant_id: resolvedMerchantId,
       title: String(args.product.title || '').trim() || 'Product',
       quantity: args.quantity,
-      unit_price:
-        offerItemPrice != null
-          ? offerItemPrice
-          : purchaseVariant.price?.current.amount ?? readProductPriceAmount(args.product),
-      currency: String(
-        purchaseVariant.price?.current.currency ||
-          offer?.price?.currency ||
-          readProductCurrency(args.product) ||
-          'USD',
-      ),
+      unit_price: price.unit,
+      currency: price.currency,
       image_url: purchaseVariant.image_url || args.product.image_url || '/placeholder.svg',
       variant_id: purchaseVariant.variant_id,
       sku: purchaseVariant.sku_id,

@@ -31,6 +31,7 @@ import { confirmRetailerHandoff } from '@/features/pdp/utils/retailerHandoff';
 import { PDP_CONTENT_INCLUDE, CONTENT_MODULE_LABELS, contentIdentityKey, initialContentModuleStates, completedContentModuleStates, mergeContentPdpPayload, sameContentIdentity, type ContentModuleType } from '@/features/pdp/state/contentHydration';
 import type { PDPPayload, Variant } from '@/features/pdp/types';
 import { pdpTracking } from '@/features/pdp/tracking';
+import { isSamePdpListing, resolvePdpSelectionPrice } from '@/lib/pdpPurchaseFlow';
 import { findMatchingOfferVariant } from '@/features/pdp/utils/offerVariantMatching';
 import {
   isExternalAgentEntry,
@@ -357,9 +358,7 @@ function resolveOfferVariantForCheckout(args: {
     };
   }
 
-  const sameMerchant = args.merchantId === String(args.product.merchant_id || '').trim();
-  const sameProduct = args.productId === String(args.product.product_id || '').trim();
-  if (sameMerchant && sameProduct) return args.variant;
+  if (isSamePdpListing(args.product, args.merchantId, args.productId)) return args.variant;
 
   const variants = Array.isArray(args.product.variants) ? args.product.variants : [];
   if (variants.length <= 1) {
@@ -1448,27 +1447,13 @@ export default function ProductDetailPage({ params, initialPayload, serviceRecom
           ? Object.fromEntries(purchaseVariant.options.map((o) => [o.name, o.value]))
           : undefined;
 
-      const offerItemPrice = offer
-        ? extractMoneyAmount(purchaseVariant.price) ||
-          extractMoneyAmount(offer?.price) ||
-          extractMoneyAmount(offer?.price_amount)
-        : undefined;
-      const offerCurrency = offer
-        ? String(
-            purchaseVariant.price?.current.currency ||
-              offer?.price?.currency ||
-              offer?.currency ||
-              pdpPayload.product.price?.current.currency ||
-              'USD',
-          )
-        : undefined;
-      const offerShipping = offer
-        ? Number(offer?.shipping?.cost?.amount ?? offer?.shipping_cost ?? offer?.shippingFee ?? 0)
-        : 0;
-      const displayPrice =
-        offerItemPrice != null && offerItemPrice > 0
-          ? offerItemPrice + offerShipping
-          : extractMoneyAmount(purchaseVariant.price) || extractMoneyAmount(pdpPayload.product.price);
+      const price = resolvePdpSelectionPrice(offer, variant, pdpPayload.product, {
+        merchantId: resolvedMerchantId, productId: resolvedProductId,
+      });
+      if (!price) {
+        toast.error('Current price unavailable for checkout.');
+        return;
+      }
 
       const resolvedVariantId = String(purchaseVariant.variant_id || '').trim() || resolvedProductId;
       const cartItemId = `${resolvedMerchantId}:${resolvedVariantId}`;
@@ -1480,9 +1465,8 @@ export default function ProductDetailPage({ params, initialPayload, serviceRecom
         sku: purchaseVariant.sku_id,
         selected_options: selectedOptions,
         title: pdpPayload.product.title,
-        price: displayPrice,
-        currency:
-          offerCurrency || purchaseVariant.price?.current.currency || pdpPayload.product.price?.current.currency || 'USD',
+        price: price.total,
+        currency: price.currency,
         imageUrl: purchaseVariant.image_url || pdpPayload.product.image_url || '/placeholder.svg',
         merchant_id: resolvedMerchantId,
         offer_id: offer_id ? String(offer_id) : undefined,
@@ -1592,11 +1576,13 @@ export default function ProductDetailPage({ params, initialPayload, serviceRecom
           ? Object.fromEntries(purchaseVariant.options.map((o) => [o.name, o.value]))
           : undefined;
 
-      const offerItemPrice = offer
-        ? extractMoneyAmount(purchaseVariant.price) ||
-          extractMoneyAmount(offer?.price) ||
-          extractMoneyAmount(offer?.price_amount)
-        : undefined;
+      const price = resolvePdpSelectionPrice(offer, variant, pdpPayload.product, {
+        merchantId: resolvedMerchantId, productId: resolvedProductId,
+      });
+      if (!price) {
+        toast.error('Current price unavailable for checkout.');
+        return;
+      }
 
       const checkoutItems = [
         {
@@ -1604,19 +1590,8 @@ export default function ProductDetailPage({ params, initialPayload, serviceRecom
           merchant_id: resolvedMerchantId,
           title: pdpPayload.product.title,
           quantity,
-          unit_price:
-            offerItemPrice != null && offerItemPrice > 0
-              ? offerItemPrice
-              : extractMoneyAmount(purchaseVariant.price) || extractMoneyAmount(pdpPayload.product.price),
-          currency:
-            String(
-              purchaseVariant.price?.current.currency ||
-                offer?.price?.currency ||
-                offer?.currency ||
-                purchaseVariant.price?.current.currency ||
-                pdpPayload.product.price?.current.currency ||
-                'USD',
-            ),
+          unit_price: price.unit,
+          currency: price.currency,
           image_url: purchaseVariant.image_url || pdpPayload.product.image_url || '/placeholder.svg',
           variant_id: purchaseVariant.variant_id,
           sku: purchaseVariant.sku_id,

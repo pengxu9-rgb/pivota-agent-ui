@@ -72,6 +72,7 @@ export type ElectronicsPDPMobileProps = {
   onSelectionChange?: (sel: { config: Record<string, string>; protection: string | null; total: number }) => void;
   // sellers
   offers: Offer[];
+  sellerProduct?: React.ComponentProps<typeof BeautyMobileSellerPicker>['product'];
   selectedVariant: Variant | null;
   selectedOfferId: string | null;
   bestPriceOfferId: string | null;
@@ -274,6 +275,7 @@ export function ElectronicsPDPMobile(props: ElectronicsPDPMobileProps) {
           {props.offers.length > 1 ? (
             <BeautyMobileSellerPicker
               offers={props.offers}
+              product={props.sellerProduct}
               selectedVariant={props.selectedVariant}
               selectedOfferId={props.selectedOfferId}
               bestPriceOfferId={props.bestPriceOfferId}
