@@ -159,40 +159,32 @@ export function BeautyMobileSellerPicker({
   onSelect: (offerId: string) => void;
 }) {
   const recommendedIdx = useMemo(() => {
-    if (!offers.length) return -1;
-    if (bestPriceOfferId) {
-      const idx = offers.findIndex((o) => o.offer_id === bestPriceOfferId);
-      if (idx >= 0 && offerInStock(offers[idx], selectedVariant)) return idx;
-    }
     let bestIdx = -1;
     let bestPrice = Number.POSITIVE_INFINITY;
     for (let i = 0; i < offers.length; i += 1) {
       const o = offers[i];
       if (!offerInStock(o, selectedVariant)) continue;
-      const pricing = resolveOfferPricing(o, selectedVariant ?? null);
-      const amount =
-        typeof pricing.totalAmount === 'number' && Number.isFinite(pricing.totalAmount)
-          ? pricing.totalAmount
-          : typeof pricing.itemAmount === 'number' && Number.isFinite(pricing.itemAmount)
-            ? pricing.itemAmount
-            : o.price?.amount;
-      if (typeof amount === 'number' && Number.isFinite(amount) && amount < bestPrice) {
+      const amount = resolveOfferPricing(o, selectedVariant).totalAmount;
+      if (amount == null) continue;
+      if (o.offer_id === bestPriceOfferId) return i;
+      if (amount < bestPrice) {
         bestPrice = amount;
         bestIdx = i;
       }
     }
-    return bestIdx >= 0 ? bestIdx : 0;
+    return bestIdx;
   }, [offers, bestPriceOfferId, selectedVariant]);
 
   const [expanded, setExpanded] = useState(false);
 
-  if (!offers.length || recommendedIdx < 0) return null;
+  if (!offers.length) return null;
 
-  const recommendedOffer = offers[recommendedIdx];
+  const recommendedOffer = offers[recommendedIdx] ?? offers[0];
+  const pricedBestOfferId = offers[recommendedIdx]?.offer_id === bestPriceOfferId ? bestPriceOfferId : null;
   const effectiveSelectedId = selectedOfferId || recommendedOffer.offer_id;
   const primaryIdx = offers.findIndex((o) => o.offer_id === effectiveSelectedId);
   const primary = primaryIdx >= 0 ? offers[primaryIdx] : recommendedOffer;
-  const primaryEffectiveIdx = primaryIdx >= 0 ? primaryIdx : recommendedIdx;
+  const primaryEffectiveIdx = primaryIdx >= 0 ? primaryIdx : offers.indexOf(recommendedOffer);
   const others = offers.filter((_, i) => i !== primaryEffectiveIdx);
   const inStockCount = offers.reduce((acc, o) => acc + (offerInStock(o, selectedVariant) ? 1 : 0), 0);
 
@@ -212,7 +204,7 @@ export function BeautyMobileSellerPicker({
           offer={primary}
           selectedVariant={selectedVariant}
           selected={effectiveSelectedId === primary.offer_id}
-          tag={offerInStock(primary, selectedVariant) ? offerTag(primary, bestPriceOfferId, primaryMerchantId) : null}
+          tag={offerInStock(primary, selectedVariant) ? offerTag(primary, pricedBestOfferId, primaryMerchantId) : null}
           inStock={offerInStock(primary, selectedVariant)}
           onClick={() => onSelect(primary.offer_id)}
         />
@@ -232,7 +224,7 @@ export function BeautyMobileSellerPicker({
                 offer={offer}
                 selectedVariant={selectedVariant}
                 selected={effectiveSelectedId === offer.offer_id}
-                tag={offerInStock(offer, selectedVariant) ? offerTag(offer, bestPriceOfferId, primaryMerchantId) : null}
+                tag={offerInStock(offer, selectedVariant) ? offerTag(offer, pricedBestOfferId, primaryMerchantId) : null}
                 inStock={offerInStock(offer, selectedVariant)}
                 onClick={() => onSelect(offer.offer_id)}
               />

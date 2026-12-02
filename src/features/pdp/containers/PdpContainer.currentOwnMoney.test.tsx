@@ -7,7 +7,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { PdpContainer } from './PdpContainer';
 import nativeResponse from '@/features/pdp/__fixtures__/currentOwnMoney/native226.json';
 import { mapPdpV2ToPdpPayload } from '@/features/pdp/adapter/mapPdpV2ToPdpPayload';
-import { resolveCheckoutTarget } from '@/lib/pdpPurchaseFlow';
+import { resolveCheckoutTarget, resolvePdpSelectionPrice } from '@/lib/pdpPurchaseFlow';
 import { resolveOfferPricing } from '@/features/pdp/utils/offerVariantMatching';
 import { BeautyMobileSellerPicker } from '@/features/pdp/components/BeautyMobileSellerPicker';
 import { OfferSheet } from '@/features/pdp/offers/OfferSheet';
@@ -134,6 +134,40 @@ describe('native canonical own-money consumer boundary', () => {
     });
   });
 
+  it('uses the selected size price for its own listing and adds that listing’s shipping once', () => {
+    const small = { variant_id: 'small', title: '50 mL', price: { current: { amount: 12, currency: 'USD' } } };
+    const large = { variant_id: 'large', title: '100 mL', price: { current: { amount: 20, currency: 'USD' } } };
+    const product = { product_id: 'sig_listing', source_product_id: 'store-listing', merchant_id: 'store', variants: [small, large] };
+    const offer = { offer_id: 'offer', merchant_id: 'store', product_id: 'store-listing', price: small.price.current,
+      shipping: { cost: { amount: 4, currency: 'USD' } } };
+    const args = { product, variant: large, productId: offer.product_id, offerId: offer.offer_id, offers: [offer],
+      quantity: 1, searchParams: new URLSearchParams() };
+    expect(resolvePdpSelectionPrice(offer, large, product)).toEqual({ unit: 20, total: 24, currency: 'USD' });
+    expect(resolveCheckoutTarget(args)).toMatchObject({
+      kind: 'checkout', checkoutItems: [{ variant_id: 'large', unit_price: 20, currency: 'USD' }],
+    });
+    const sellerLarge = { ...large, price: { current: { amount: 18, currency: 'USD' } } };
+    expect(resolvePdpSelectionPrice({ ...offer, variants: [sellerLarge] }, large, product))
+      .toEqual({ unit: 18, total: 22, currency: 'USD' });
+    expect(resolvePdpSelectionPrice({ ...offer, shipping: { cost: { amount: 4, currency: 'SGD' } } }, large, product))
+      .toBeNull();
+  });
+
+  it('does not borrow the page price or a minimum price for a different listing of the same merchant', () => {
+    const product = { product_id: 'sig_listing', source_product_id: 'own-listing', merchant_id: 'store' };
+    const variant = { variant_id: 'sku', title: '30 mL', price: { current: { amount: 20, currency: 'USD' } } };
+    const other = { offer_id: 'offer', merchant_id: 'store', product_id: 'other-listing', variant_id: 'other-sku',
+      min_price: 5, price: { amount: 0, currency: 'USD' } };
+    expect(resolvePdpSelectionPrice(other, variant, product)).toBeNull();
+    expect(resolvePdpSelectionPrice({ ...other, price: { amount: 23, currency: 'SGD' } }, variant, product))
+      .toEqual({ unit: 23, total: 23, currency: 'SGD' });
+    Reflect.deleteProperty(other, 'price');
+    expect(resolvePdpSelectionPrice(other, variant, product)).toBeNull();
+    expect(resolveCheckoutTarget({ product, variant, offers: [other], offerId: 'offer', merchantId: 'store',
+      productId: 'other-listing', quantity: 1, searchParams: new URLSearchParams() }))
+      .toEqual({ kind: 'error', code: 'PRICE_UNAVAILABLE' });
+  });
+
   it('actual native adapter preserves visible unavailable222 and never gives it selected offer49', () => {
     const p=nativePayload(); const sibling=p.product.variants.find(v=>v.variant_id==='222')!;
     expect(sibling).toMatchObject({ current_own_offer_status:'unavailable',availability:{in_stock:false} });
@@ -257,6 +291,31 @@ describe('native canonical own-money consumer boundary', () => {
     expect(body).toMatchObject({ expected_unit_price_minor: 4900, expected_currency: 'USD', recover_only: false });
     expect(body.variant_id).toBeUndefined();
     expect(fetchMock.mock.calls.some(([url]) => url === '/api/reap-checkout/prepare')).toBe(false);
+  });
+
+  it('ranks a verified free offer ahead of an unpriced seller in both comparisons', async () => {
+    const placeholder = {
+      offer_id: 'legacy', merchant_id: 'seller-a', merchant_name: 'First Shop',
+      price: { amount: 0, currency: 'USD' },
+    };
+    const verified = {
+      offer_id: 'verified', merchant_id: 'seller-b', merchant_name: 'Second Shop',
+      price: { amount: 0, currency: 'USD' }, price_verification: 'verified' as const,
+    };
+    const offers = [placeholder, verified];
+    const view = render(<BeautyMobileSellerPicker offers={offers} selectedVariant={null}
+      selectedOfferId={null} bestPriceOfferId={placeholder.offer_id} primaryMerchantId={null} onSelect={vi.fn()} />);
+    expect(screen.getByRole('button', { pressed: true })).toHaveTextContent('Second Shop');
+    expect(screen.getByRole('button', { pressed: true })).toHaveTextContent('$0');
+    expect(screen.getByText('Price unavailable')).toBeInTheDocument();
+    expect(screen.queryByText('Best value')).toBeNull();
+
+    view.rerender(<OfferSheet open offers={offers} selectedOfferId={null} defaultOfferId={placeholder.offer_id}
+      bestPriceOfferId={placeholder.offer_id} onSelect={vi.fn()} onClose={vi.fn()} />);
+    const unpriced = await screen.findByRole('button', { name: /First Shop/ });
+    expect(unpriced).toHaveTextContent('Price unavailable');
+    expect(unpriced).not.toHaveTextContent(/Best price|Recommended|\$0/);
+    expect(screen.getByRole('button', { name: /Second Shop/ })).toHaveTextContent('Best price');
   });
 
   it('multi-offer seller picker displays matched unavailable money without borrowing49 or recommending disabled rows', () => {

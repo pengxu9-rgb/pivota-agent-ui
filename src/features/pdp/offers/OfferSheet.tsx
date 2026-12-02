@@ -129,7 +129,7 @@ export function OfferSheet({
         if (b.offerId === bestPriceOfferId) return 1;
         return a.offerId.localeCompare(b.offerId);
       });
-    return ranked[0]?.offerId || bestPriceOfferId;
+    return ranked[0]?.offerId;
   }, [bestPriceOfferId, resolvedOffers]);
 
   if (!mounted) return null;
@@ -139,8 +139,9 @@ export function OfferSheet({
       <div className="px-4 py-4 space-y-3">
         {sortedOffers.map(({ offer, pricing }) => {
           const isSelected = offer.offer_id === selectedOfferId;
-          const isDefault = !pricing.currentMoneyUnavailable && defaultOfferId && offer.offer_id === defaultOfferId;
-          const isBestPrice = !pricing.currentMoneyUnavailable && resolvedBestPriceOfferId && offer.offer_id === resolvedBestPriceOfferId;
+          const hasPrice = pricing.totalAmount != null;
+          const isDefault = hasPrice && defaultOfferId && offer.offer_id === defaultOfferId;
+          const isBestPrice = resolvedBestPriceOfferId && offer.offer_id === resolvedBestPriceOfferId;
           const total = pricing.totalAmount ?? Number.NaN;
           const itemAmount = pricing.itemAmount ?? Number.NaN;
           const currency = pricing.currency;
@@ -160,8 +161,8 @@ export function OfferSheet({
             pricing: { total, currency },
             currency,
           });
-          const savingsBadges = pricing.currentMoneyUnavailable ? [] : getSummaryBadgeItems(savings, 3);
-          const hasCartValue = !pricing.currentMoneyUnavailable && savings.cartUnlocks.some((item) => item.status === 'available');
+          const savingsBadges = hasPrice ? getSummaryBadgeItems(savings, 3) : [];
+          const hasCartValue = hasPrice && savings.cartUnlocks.some((item) => item.status === 'available');
 
           return (
             <button

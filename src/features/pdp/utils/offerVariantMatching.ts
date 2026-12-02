@@ -1,4 +1,4 @@
-import type { Offer, Variant } from '@/features/pdp/types';
+import type { Offer, Price, Variant } from '@/features/pdp/types';
 import { isPurchaseUnavailable } from '@/features/pdp/utils/commerceAvailability';
 
 function normalizeText(value: unknown): string {
@@ -209,6 +209,7 @@ export function findMatchingOfferVariant(
 export function resolveOfferPricing(
   offer: Offer | null | undefined,
   targetVariant: Variant | null | undefined,
+  ownListingPrices?: { variant?: Price; product?: Price },
 ): {
   matchedVariant: Variant | null;
   itemAmount: number | null;
@@ -220,31 +221,36 @@ export function resolveOfferPricing(
   priceUnverified: boolean;
 } {
   const matchedVariant = findMatchingOfferVariant(offer, targetVariant);
-  const legacy = offer as (Offer & { currency?: string; shipping_cost?: unknown; shippingFee?: unknown }) | null;
+  const legacy = offer as (Offer & { currency?: string; price_amount?: unknown; shipping_cost?: unknown; shippingFee?: unknown }) | null;
   const priceUnverified = offer?.price_verification === 'unverified';
   const currentMoneyUnavailable = priceUnverified || offer?.current_own_offer_status === 'unavailable' ||
     targetVariant?.current_own_offer_status === 'unavailable' ||
     matchedVariant?.current_own_offer_status === 'unavailable';
-  const fallbackCurrency =
-    String(
-      matchedVariant?.price?.current.currency ||
-        offer?.price?.currency ||
-        legacy?.currency ||
-        targetVariant?.price?.current.currency ||
-        'USD',
-    ).trim() || 'USD';
-  const itemAmount = currentMoneyUnavailable ? null :
-    normalizeAmount(matchedVariant?.price?.current.amount) ??
-    normalizeAmount(offer?.price?.amount);
+  const offerCurrency = String(offer?.price?.currency || legacy?.currency || targetVariant?.price?.current.currency || 'USD');
+  const offerAmount = positiveAmount(offer?.price?.amount ?? legacy?.price_amount ?? offer?.price);
+  const verifiedFree = offer?.price_verification === 'verified' && offer.price?.amount === 0 &&
+    /^[A-Z]{3}$/.test(offer.price.currency);
+  const matched = matchedVariant?.price?.current;
+  const matchedAmount = positiveAmount(matched?.amount);
+  const selectedAmount = positiveAmount(ownListingPrices?.variant?.amount);
+  const productAmount = positiveAmount(ownListingPrices?.product?.amount);
+  // A seller row may carry the starting price of the listing even when the selected size costs more.
+  const offerUnit = verifiedFree ? 0 : offerAmount;
+  const itemAmount = currentMoneyUnavailable ? null : matchedAmount ?? selectedAmount ?? offerUnit ?? productAmount;
+  const currency = (matchedAmount != null && matched?.currency) ||
+    (selectedAmount != null && ownListingPrices?.variant?.currency) ||
+    (offerUnit != null && offerCurrency) || ownListingPrices?.product?.currency || offerCurrency;
   const shippingAmount = normalizeAmount(offer?.shipping?.cost?.amount ?? legacy?.shipping_cost ?? legacy?.shippingFee) ?? 0;
+  const shippingCurrency = offer?.shipping?.cost?.currency;
+  const incompatibleShipping = shippingAmount !== 0 && Boolean(shippingCurrency && shippingCurrency !== currency);
   return {
     matchedVariant,
     currentMoneyUnavailable,
     priceUnverified,
     itemAmount,
     shippingAmount,
-    totalAmount: itemAmount == null ? null : itemAmount + shippingAmount,
-    currency: fallbackCurrency,
+    totalAmount: itemAmount == null || incompatibleShipping ? null : itemAmount + shippingAmount,
+    currency,
   };
 }
 

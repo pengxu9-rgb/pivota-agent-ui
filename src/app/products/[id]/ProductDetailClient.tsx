@@ -31,7 +31,7 @@ import { confirmRetailerHandoff } from '@/features/pdp/utils/retailerHandoff';
 import { PDP_CONTENT_INCLUDE, CONTENT_MODULE_LABELS, contentIdentityKey, initialContentModuleStates, completedContentModuleStates, mergeContentPdpPayload, sameContentIdentity, type ContentModuleType } from '@/features/pdp/state/contentHydration';
 import type { PDPPayload, Variant } from '@/features/pdp/types';
 import { pdpTracking } from '@/features/pdp/tracking';
-import { resolvePdpSelectionPrice } from '@/lib/pdpPurchaseFlow';
+import { isSamePdpListing, resolvePdpSelectionPrice } from '@/lib/pdpPurchaseFlow';
 import { findMatchingOfferVariant } from '@/features/pdp/utils/offerVariantMatching';
 import {
   isExternalAgentEntry,
@@ -358,9 +358,7 @@ function resolveOfferVariantForCheckout(args: {
     };
   }
 
-  const sameMerchant = args.merchantId === String(args.product.merchant_id || '').trim();
-  const sameProduct = args.productId === String(args.product.product_id || '').trim();
-  if (sameMerchant && sameProduct) return args.variant;
+  if (isSamePdpListing(args.product, args.merchantId, args.productId)) return args.variant;
 
   const variants = Array.isArray(args.product.variants) ? args.product.variants : [];
   if (variants.length <= 1) {

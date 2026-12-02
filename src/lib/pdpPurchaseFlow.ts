@@ -1,5 +1,5 @@
 import type { Offer, Variant } from '@/features/pdp/types';
-import { extractMoneyCurrency, extractPositivePriceAmount } from '@/lib/price';
+import { extractMoneyCurrency } from '@/lib/price';
 import { findMatchingOfferVariant, resolveOfferPricing } from '@/features/pdp/utils/offerVariantMatching';
 import {
   isExternalAgentEntry,
@@ -21,6 +21,7 @@ type ProductPriceLike =
 
 export type PurchaseFlowProduct = {
   product_id: string;
+  source_product_id?: string;
   merchant_id?: string | null;
   title?: string | null;
   image_url?: string | null;
@@ -307,9 +308,7 @@ export function resolveOfferVariantForCheckout(args: {
     };
   }
 
-  const sameMerchant = args.merchantId === String(args.product.merchant_id || '').trim();
-  const sameProduct = args.productId === String(args.product.product_id || '').trim();
-  if (sameMerchant && sameProduct) return args.variant;
+  if (isSamePdpListing(args.product, args.merchantId, args.productId)) return args.variant;
 
   const variants = Array.isArray(args.product.variants) ? args.product.variants : [];
   if (variants.length <= 1) {
@@ -322,33 +321,33 @@ export function resolveOfferVariantForCheckout(args: {
   return null;
 }
 
-/** The selected offer supplies its own item price and shipping. A missing price may never start checkout. */
+export function isSamePdpListing(
+  product: Pick<PurchaseFlowProduct, 'merchant_id' | 'product_id' | 'source_product_id'>,
+  merchantId?: string | null,
+  productId?: string | null,
+): boolean {
+  return Boolean(merchantId && merchantId === product.merchant_id && productId &&
+    (productId === product.product_id || productId === product.source_product_id));
+}
+
+/** Select money belonging to the chosen seller, listing and variant, then add that offer's shipping. */
 export function resolvePdpSelectionPrice(
   offer: Offer | null | undefined,
   variant: Variant,
-  product: Pick<PurchaseFlowProduct, 'merchant_id' | 'price'>,
+  product: PurchaseFlowProduct,
 ): { unit: number; total: number; currency: string } | null {
-  const otherSeller = Boolean(offer && product.merchant_id && offer.merchant_id !== product.merchant_id);
-  const target = otherSeller && variant.current_own_offer_status === 'unavailable'
+  const ownListing = !offer || isSamePdpListing(product, offer.merchant_id, offer.product_id);
+  const target = !ownListing && variant.current_own_offer_status === 'unavailable'
     ? { ...variant, current_own_offer_status: undefined }
     : variant;
-  const pricing = resolveOfferPricing(offer, target);
-  if (pricing.currentMoneyUnavailable) return null;
-  // Legacy rows can use zero as a placeholder. A verified zero from the selected offer is explicit.
-  const verifiedFree = offer?.price_verification === 'verified' && offer.price?.amount === 0 &&
-    pricing.itemAmount === 0 && /^[A-Z]{3}$/.test(offer.price.currency);
-  const offerAmount = pricing.itemAmount ?? extractPositivePriceAmount(offer);
-  if (offerAmount > 0 || verifiedFree) {
-    return { unit: offerAmount, total: offerAmount + pricing.shippingAmount, currency: pricing.currency };
-  }
-  if (otherSeller) return null;
-  const variantAmount = extractPositivePriceAmount(variant.price);
-  if (variantAmount > 0) {
-    return { unit: variantAmount, total: variantAmount, currency: extractMoneyCurrency(variant.price) };
-  }
-  const productAmount = extractPositivePriceAmount(product.price);
-  return productAmount > 0
-    ? { unit: productAmount, total: productAmount, currency: extractMoneyCurrency(product.price) }
+  const rawPrice = product.price;
+  const productAmount = typeof rawPrice === 'object' ? rawPrice?.current?.amount ?? rawPrice?.amount : rawPrice;
+  const pricing = resolveOfferPricing(offer, target, ownListing ? {
+    variant: variant.price?.current,
+    product: productAmount != null ? { amount: productAmount, currency: extractMoneyCurrency(rawPrice) } : undefined,
+  } : undefined);
+  return pricing.itemAmount != null && pricing.totalAmount != null
+    ? { unit: pricing.itemAmount, total: pricing.totalAmount, currency: pricing.currency }
     : null;
 }
 

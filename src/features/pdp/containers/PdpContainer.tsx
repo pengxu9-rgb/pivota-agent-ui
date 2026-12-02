@@ -111,6 +111,7 @@ import {
   getExternalRedirectUrlFromProduct,
   isExternalCtaTarget,
   isExternalOfferRoute,
+  isSamePdpListing,
   resolveCheckoutTarget,
   resolvePdpSelectionPrice,
 } from '@/lib/pdpPurchaseFlow';
@@ -2082,8 +2083,7 @@ export function PdpContainer({
     : !selectionPrice && !canVisitUnpricedRetailer ? 'Current price unavailable for checkout' : undefined);
   // Another verified seller can sell a size the page seller cannot; its own offer variant decides.
   const selectedOfferIsOtherSeller = Boolean(selectedOffer &&
-    (selectedOffer.merchant_id !== payload.product.merchant_id ||
-      ![payload.product.product_id, payload.product.source_product_id].includes(String(selectedOffer.product_id || ''))));
+    !isSamePdpListing(payload.product, selectedOffer.merchant_id, selectedOffer.product_id));
   const selectedCurrentMoneyUnavailable = !selectionProofMatches || commerceUnavailable ||
     (!selectionPrice && !canVisitUnpricedRetailer) ||
     (!selectedOfferIsOtherSeller && isPurchaseUnavailable(selectedVariant)) ||
