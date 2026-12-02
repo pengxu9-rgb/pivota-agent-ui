@@ -141,15 +141,9 @@ export function OfferSheet({
           const isSelected = offer.offer_id === selectedOfferId;
           const isDefault = !pricing.currentMoneyUnavailable && defaultOfferId && offer.offer_id === defaultOfferId;
           const isBestPrice = !pricing.currentMoneyUnavailable && resolvedBestPriceOfferId && offer.offer_id === resolvedBestPriceOfferId;
-          const total =
-            typeof pricing.totalAmount === 'number' && Number.isFinite(pricing.totalAmount)
-              ? pricing.totalAmount
-              : pricing.currentMoneyUnavailable ? Number.NaN : 0;
-          const itemAmount =
-            typeof pricing.itemAmount === 'number' && Number.isFinite(pricing.itemAmount)
-              ? pricing.itemAmount
-              : pricing.currentMoneyUnavailable ? Number.NaN : 0;
-          const currency = pricing.currency || offer.price.currency || 'USD';
+          const total = pricing.totalAmount ?? Number.NaN;
+          const itemAmount = pricing.itemAmount ?? Number.NaN;
+          const currency = pricing.currency;
           const eta = offer.shipping?.eta_days_range;
           const returns = offer.returns;
           const sellerLabel = getSellerLabel(offer);

@@ -1,5 +1,6 @@
 import type { Offer, Variant } from '@/features/pdp/types';
-import { findMatchingOfferVariant } from '@/features/pdp/utils/offerVariantMatching';
+import { extractMoneyCurrency, extractPositivePriceAmount } from '@/lib/price';
+import { findMatchingOfferVariant, resolveOfferPricing } from '@/features/pdp/utils/offerVariantMatching';
 import {
   isExternalAgentEntry,
   resolveExternalAgentHomeUrl,
@@ -69,7 +70,7 @@ export type CheckoutTargetResult =
     }
   | {
       kind: 'error';
-      code: 'MISSING_INFO' | 'MISSING_REDIRECT' | 'VARIANT_UNAVAILABLE';
+      code: 'MISSING_INFO' | 'MISSING_REDIRECT' | 'VARIANT_UNAVAILABLE' | 'PRICE_UNAVAILABLE';
     };
 
 function normalizeHttpUrl(value: unknown): string | null {
@@ -321,19 +322,34 @@ export function resolveOfferVariantForCheckout(args: {
   return null;
 }
 
-function readProductPriceAmount(product: PurchaseFlowProduct): number {
-  const price = product.price;
-  if (typeof price === 'number') return price;
-  if (!price || typeof price !== 'object') return 0;
-  return Number(price.current?.amount ?? price.amount ?? 0) || 0;
-}
-
-function readProductCurrency(product: PurchaseFlowProduct): string {
-  const price = product.price;
-  if (price && typeof price === 'object') {
-    return String(price.current?.currency || price.currency || 'USD').trim() || 'USD';
+/** The selected offer supplies its own item price and shipping. A missing price may never start checkout. */
+export function resolvePdpSelectionPrice(
+  offer: Offer | null | undefined,
+  variant: Variant,
+  product: Pick<PurchaseFlowProduct, 'merchant_id' | 'price'>,
+): { unit: number; total: number; currency: string } | null {
+  const otherSeller = Boolean(offer && product.merchant_id && offer.merchant_id !== product.merchant_id);
+  const target = otherSeller && variant.current_own_offer_status === 'unavailable'
+    ? { ...variant, current_own_offer_status: undefined }
+    : variant;
+  const pricing = resolveOfferPricing(offer, target);
+  if (pricing.currentMoneyUnavailable) return null;
+  // Legacy rows can use zero as a placeholder. A verified zero from the selected offer is explicit.
+  const verifiedFree = offer?.price_verification === 'verified' && offer.price?.amount === 0 &&
+    pricing.itemAmount === 0 && /^[A-Z]{3}$/.test(offer.price.currency);
+  const offerAmount = pricing.itemAmount ?? extractPositivePriceAmount(offer);
+  if (offerAmount > 0 || verifiedFree) {
+    return { unit: offerAmount, total: offerAmount + pricing.shippingAmount, currency: pricing.currency };
   }
-  return 'USD';
+  if (otherSeller) return null;
+  const variantAmount = extractPositivePriceAmount(variant.price);
+  if (variantAmount > 0) {
+    return { unit: variantAmount, total: variantAmount, currency: extractMoneyCurrency(variant.price) };
+  }
+  const productAmount = extractPositivePriceAmount(product.price);
+  return productAmount > 0
+    ? { unit: productAmount, total: productAmount, currency: extractMoneyCurrency(product.price) }
+    : null;
 }
 
 export function resolveCheckoutTarget(args: {
@@ -414,16 +430,8 @@ export function resolveCheckoutTarget(args: {
       ? Object.fromEntries(purchaseVariant.options.map((option) => [option.name, option.value]))
       : undefined;
 
-  const offerItemPrice =
-    offer != null
-      ? Number(
-          purchaseVariant.price?.current.amount ??
-            offer.price?.amount ??
-            (offer as any)?.price_amount ??
-            (offer as any)?.price ??
-            0,
-        )
-      : undefined;
+  const price = resolvePdpSelectionPrice(offer, args.variant, args.product);
+  if (!price) return { kind: 'error', code: 'PRICE_UNAVAILABLE' };
 
   const checkoutItems: HostedCheckoutItem[] = [
     {
@@ -431,16 +439,8 @@ export function resolveCheckoutTarget(args: {
       merchant_id: resolvedMerchantId,
       title: String(args.product.title || '').trim() || 'Product',
       quantity: args.quantity,
-      unit_price:
-        offerItemPrice != null
-          ? offerItemPrice
-          : purchaseVariant.price?.current.amount ?? readProductPriceAmount(args.product),
-      currency: String(
-        purchaseVariant.price?.current.currency ||
-          offer?.price?.currency ||
-          readProductCurrency(args.product) ||
-          'USD',
-      ),
+      unit_price: price.unit,
+      currency: price.currency,
       image_url: purchaseVariant.image_url || args.product.image_url || '/placeholder.svg',
       variant_id: purchaseVariant.variant_id,
       sku: purchaseVariant.sku_id,

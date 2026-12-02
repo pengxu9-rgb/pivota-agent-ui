@@ -40,8 +40,8 @@ function normalizeVariantPrice(raw: any, fallbackCurrency: string): Variant['pri
     raw?.price?.amount ??
     raw?.price_amount ??
     raw?.price;
-  const amount = Number(amountRaw);
-  if (!Number.isFinite(amount)) return undefined;
+  const amount = normalizeAmount(amountRaw);
+  if (amount === null) return undefined;
   const currency =
     String(
       raw?.price?.current?.currency ||
@@ -144,6 +144,7 @@ function optionMapsEqual(a: Record<string, string>, b: Record<string, string>): 
 }
 
 function normalizeAmount(value: unknown): number | null {
+  if (typeof value !== 'number' && !(typeof value === 'string' && value.trim())) return null;
   const amount = Number(value);
   return Number.isFinite(amount) ? amount : null;
 }
@@ -219,6 +220,7 @@ export function resolveOfferPricing(
   priceUnverified: boolean;
 } {
   const matchedVariant = findMatchingOfferVariant(offer, targetVariant);
+  const legacy = offer as (Offer & { currency?: string; shipping_cost?: unknown; shippingFee?: unknown }) | null;
   const priceUnverified = offer?.price_verification === 'unverified';
   const currentMoneyUnavailable = priceUnverified || offer?.current_own_offer_status === 'unavailable' ||
     targetVariant?.current_own_offer_status === 'unavailable' ||
@@ -227,13 +229,14 @@ export function resolveOfferPricing(
     String(
       matchedVariant?.price?.current.currency ||
         offer?.price?.currency ||
+        legacy?.currency ||
         targetVariant?.price?.current.currency ||
         'USD',
     ).trim() || 'USD';
   const itemAmount = currentMoneyUnavailable ? null :
     normalizeAmount(matchedVariant?.price?.current.amount) ??
     normalizeAmount(offer?.price?.amount);
-  const shippingAmount = normalizeAmount(offer?.shipping?.cost?.amount) ?? 0;
+  const shippingAmount = normalizeAmount(offer?.shipping?.cost?.amount ?? legacy?.shipping_cost ?? legacy?.shippingFee) ?? 0;
   return {
     matchedVariant,
     currentMoneyUnavailable,

@@ -78,13 +78,7 @@ function rowPrice(offer: Offer, selectedVariant: Variant | null) {
   const pricing = resolveOfferPricing(offer, selectedVariant ?? null);
   if (pricing.priceUnverified) return 'Price not verified';
   if (pricing.currentMoneyUnavailable) return 'Price unavailable';
-  const amount =
-    typeof pricing.totalAmount === 'number' && Number.isFinite(pricing.totalAmount)
-      ? pricing.totalAmount
-      : typeof pricing.itemAmount === 'number' && Number.isFinite(pricing.itemAmount)
-        ? pricing.itemAmount
-        : offer.price?.amount;
-  return formatMoney(amount, pricing.currency || offer.price?.currency);
+  return formatMoney(pricing.totalAmount, pricing.currency) || 'Price unavailable';
 }
 
 function SellerCard({

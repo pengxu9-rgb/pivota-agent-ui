@@ -7,6 +7,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { PdpContainer } from './PdpContainer';
 import nativeResponse from '@/features/pdp/__fixtures__/currentOwnMoney/native226.json';
 import { mapPdpV2ToPdpPayload } from '@/features/pdp/adapter/mapPdpV2ToPdpPayload';
+import { resolveCheckoutTarget } from '@/lib/pdpPurchaseFlow';
 import { resolveOfferPricing } from '@/features/pdp/utils/offerVariantMatching';
 import { BeautyMobileSellerPicker } from '@/features/pdp/components/BeautyMobileSellerPicker';
 import { OfferSheet } from '@/features/pdp/offers/OfferSheet';
@@ -85,6 +86,54 @@ describe('native canonical own-money consumer boundary', () => {
     vi.stubEnv('NEXT_PUBLIC_REAP_CHECKOUT_DEMO','1');
     fetchMock.mockImplementation(async (url: string) => protocolFetch(url));
   });
+  it('keeps sizes and the retailer handoff when the market response withholds all prices', () => {
+    const p = nativePayload();
+    delete p.product.price;
+    for (const variant of p.product.variants) delete variant.price;
+    const offer = p.offers![0];
+    Reflect.deleteProperty(offer, 'price'); // Unpriced get_pdp_v2 rows omit this field on the wire.
+    for (const variant of offer.variants!) delete variant.price;
+    p.actions = [];
+    const onBuyNow = vi.fn();
+    render(<PdpContainer payload={p} mode="generic" onAddToCart={vi.fn()} onBuyNow={onBuyNow} />);
+    expect(screen.getByText('Price unavailable')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /50 mL/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /100 mL/i })).toBeInTheDocument();
+    expect(screen.queryByText(/\$0\b/)).toBeNull();
+    expect(screen.queryByTestId('buybar-reap-primary')).toBeNull();
+    const store = screen.getByRole('button', { name: /^View at [^·]+$/ });
+    fireEvent.click(store);
+    expect(onBuyNow).toHaveBeenCalledOnce();
+  });
+
+  it('withholds the buy and bag controls on an unpriced native product', () => {
+    const p = nativePayload();
+    p.product = {
+      product_id: 'native', merchant_id: 'store', title: 'Serum', default_variant_id: 'sku',
+      variants: [{ variant_id: 'sku', title: '30 mL', availability: { in_stock: true } }],
+      availability: { in_stock: true },
+    };
+    p.offers = [];
+    p.actions = [];
+    renderPdp(p);
+    expect(screen.getByText('Price unavailable')).toBeInTheDocument();
+    expect(screen.getByText('Current price unavailable for checkout')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Buy now|Add to bag/i })).toBeNull();
+  });
+
+  it('requires an item price before building a native checkout, including when stock is available', () => {
+    const product = { product_id: 'product', merchant_id: 'store', title: 'Serum' };
+    const variant = { variant_id: 'sku', title: '30 mL', availability: { in_stock: true } };
+    const args = { product, variant, quantity: 1, searchParams: new URLSearchParams() };
+    expect(resolveCheckoutTarget(args)).toEqual({ kind: 'error', code: 'PRICE_UNAVAILABLE' });
+
+    const offer = { offer_id: 'offer', merchant_id: 'store', product_id: 'product',
+      price: { amount: 0, currency: 'SGD' }, price_verification: 'verified' as const };
+    expect(resolveCheckoutTarget({ ...args, offerId: offer.offer_id, offers: [offer] })).toMatchObject({
+      kind: 'checkout', checkoutItems: [{ unit_price: 0, currency: 'SGD' }],
+    });
+  });
+
   it('actual native adapter preserves visible unavailable222 and never gives it selected offer49', () => {
     const p=nativePayload(); const sibling=p.product.variants.find(v=>v.variant_id==='222')!;
     expect(sibling).toMatchObject({ current_own_offer_status:'unavailable',availability:{in_stock:false} });

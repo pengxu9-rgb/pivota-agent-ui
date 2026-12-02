@@ -112,6 +112,7 @@ import {
   isExternalCtaTarget,
   isExternalOfferRoute,
   resolveCheckoutTarget,
+  resolvePdpSelectionPrice,
 } from '@/lib/pdpPurchaseFlow';
 import { resolveHostedCheckoutUrl } from '@/lib/ucpCheckout';
 import { useIsDesktop } from '@/features/pdp/hooks/useIsDesktop';
@@ -618,17 +619,13 @@ function buildVisualSimilarItem(
     title: item.title,
     image: item.image_url || '',
     priceLabel: item.price
-      ? formatPrice(item.price.amount ?? 0, item.price.currency || displayCurrency)
+      ? formatPrice(item.price.amount, item.price.currency || displayCurrency)
       : '',
     brand: (typeof item.brand === 'string' ? item.brand.trim() : '') || null,
     rating: item.rating ?? null,
     reviews: item.review_count ?? null,
     highlight: item.description || null,
   };
-}
-
-function isPositivePriceAmount(amount: unknown): amount is number {
-  return typeof amount === 'number' && Number.isFinite(amount) && amount > 0;
 }
 
 const SIMILAR_PAGE_STEP = 12;
@@ -2046,15 +2043,54 @@ export function PdpContainer({
       : typeof (selectedOffer as any)?.in_stock === 'boolean'
         ? Boolean((selectedOffer as any).in_stock)
         : undefined;
+  const effectiveMerchantId = selectedOffer?.merchant_id || payload.product.merchant_id;
+  const effectiveProductId = String(selectedOffer?.product_id || payload.product.product_id || '').trim();
+  const selectedOfferRedirectUrl = selectedOffer ? getExternalRedirectUrlFromOffer(selectedOffer) : null;
+  const selectedOfferRouteIsExternal = selectedOffer ? isExternalOfferRoute(selectedOffer) : false;
+  const selectedOfferIsExternal = selectedOffer
+    ? selectedOfferRouteIsExternal ||
+      isExternalCtaTarget({
+        offer: selectedOffer,
+        product: null,
+        merchantId: String(effectiveMerchantId || ''),
+        redirectUrl: selectedOfferRedirectUrl,
+      })
+    : false;
+  const selectedProductRedirectUrl =
+    !selectedOffer || selectedOfferIsExternal ? getExternalRedirectUrlFromProduct(payload.product) : null;
+  const selectedRedirectUrl = selectedOfferRedirectUrl || selectedProductRedirectUrl;
+  const isExternalPurchaseCta = selectedOffer
+    ? selectedOfferRouteIsExternal ||
+      isExternalCtaTarget({
+        offer: selectedOffer,
+        product: null,
+        merchantId: String(effectiveMerchantId || ''),
+        redirectUrl: selectedRedirectUrl,
+      })
+    : isExternalOfferRoute(payload.product) ||
+      isExternalCtaTarget({
+        offer: null,
+        product: payload.product,
+        merchantId: String(effectiveMerchantId || ''),
+        redirectUrl: selectedRedirectUrl,
+      });
+  const selectionPrice = resolvePdpSelectionPrice(selectedOffer, selectedVariant, payload.product);
+  const canVisitUnpricedRetailer = isExternalPurchaseCta && Boolean(selectedRedirectUrl);
   const selectionProofMatches = hasVerifiedSelectedCommerce(payload, selectedVariant, { offer: selectedOffer });
-  const purchaseUnavailableMessage = basePurchaseUnavailableMessage || (!selectionProofMatches ? 'Current price and purchase availability for this selection are unverified' : undefined);
+  const purchaseUnavailableMessage = basePurchaseUnavailableMessage || (!selectionProofMatches
+    ? 'Current price and purchase availability for this selection are unverified'
+    : !selectionPrice && !canVisitUnpricedRetailer ? 'Current price unavailable for checkout' : undefined);
   // Another verified seller can sell a size the page seller cannot; its own offer variant decides.
   const selectedOfferIsOtherSeller = Boolean(selectedOffer &&
     (selectedOffer.merchant_id !== payload.product.merchant_id ||
       ![payload.product.product_id, payload.product.source_product_id].includes(String(selectedOffer.product_id || ''))));
   const selectedCurrentMoneyUnavailable = !selectionProofMatches || commerceUnavailable ||
+    (!selectionPrice && !canVisitUnpricedRetailer) ||
     (!selectedOfferIsOtherSeller && isPurchaseUnavailable(selectedVariant)) ||
     resolveOfferPricing(selectedOffer, selectedOfferIsOtherSeller ? null : selectedVariant).currentMoneyUnavailable;
+  const displayPriceAmount = !selectedCurrentMoneyUnavailable && selectionPrice ? selectionPrice.total : Number.NaN;
+  const displayCurrency = selectionPrice?.currency || selectedVariant.price?.current.currency ||
+    payload.product.price?.current.currency || 'USD';
   // A multi-size row built with no selected variant carries PRODUCT-level stock (any size in stock), so the
   // selected size's own entry in the row's variants[] can still mark that size sold out; with no entry, the
   // card's sold-out size does. This only ever DISABLES: whatever disables Buy through the row or card stock
@@ -2443,89 +2479,6 @@ export function PdpContainer({
     galleryItems,
     fallbackUrl: payload.product.image_url || '',
   });
-  const selectedOfferPricing = useMemo(
-    () => resolveOfferPricing(selectedOffer, selectedVariant),
-    [selectedOffer, selectedVariant],
-  );
-  const selectedOfferVariant = selectedOfferPricing.matchedVariant;
-  const selectedVariantPriceAmount = selectedVariant.price?.current.amount;
-  const selectedVariantPositivePriceAmount = isPositivePriceAmount(selectedVariantPriceAmount)
-    ? selectedVariantPriceAmount
-    : null;
-  const productPriceAmount = payload.product.price?.current.amount;
-  const productPositivePriceAmount = isPositivePriceAmount(productPriceAmount)
-    ? productPriceAmount
-    : null;
-  const baseCurrency =
-    selectedVariant.price?.current.currency || payload.product.price?.current.currency || 'USD';
-  const basePriceAmount = selectedVariantPositivePriceAmount ?? productPositivePriceAmount ?? 0;
-  const selectedOfferItemPrice = selectedOfferVariant?.price?.current.amount;
-  const offerCurrency = selectedOfferPricing.currency || baseCurrency;
-  const offerItemPrice = selectedOfferPricing.itemAmount;
-  const offerTotalPrice = selectedOfferPricing.totalAmount;
-  const selectedOfferPositiveItemPrice = isPositivePriceAmount(selectedOfferItemPrice)
-    ? selectedOfferItemPrice
-    : null;
-  const selectedOfferPositiveTotalPrice = isPositivePriceAmount(offerTotalPrice)
-    ? offerTotalPrice
-    : null;
-  const shouldUseOfferVariantPrice =
-    selectedOffer != null &&
-    selectedOfferPositiveItemPrice != null;
-  const shouldUseOfferTotalPrice =
-    selectedOffer != null &&
-    !shouldUseOfferVariantPrice &&
-    selectedOfferPositiveTotalPrice != null;
-  const shouldUseBaseVariantPrice =
-    !shouldUseOfferVariantPrice &&
-    !shouldUseOfferTotalPrice &&
-    selectedVariantPositivePriceAmount != null;
-  const displayCurrency = shouldUseOfferVariantPrice || shouldUseOfferTotalPrice
-    ? offerCurrency
-    : shouldUseBaseVariantPrice
-      ? baseCurrency
-      : selectedOffer
-        ? offerCurrency
-        : baseCurrency;
-  const displayPriceAmount = selectedCurrentMoneyUnavailable ? Number.NaN : shouldUseOfferVariantPrice
-    ? selectedOfferPositiveTotalPrice ?? basePriceAmount
-    : shouldUseOfferTotalPrice
-      ? selectedOfferPositiveTotalPrice ?? basePriceAmount
-      : shouldUseBaseVariantPrice
-        ? basePriceAmount
-        : basePriceAmount;
-
-  const effectiveMerchantId = selectedOffer?.merchant_id || payload.product.merchant_id;
-  const effectiveProductId = String(selectedOffer?.product_id || payload.product.product_id || '').trim();
-  const selectedOfferRedirectUrl = selectedOffer ? getExternalRedirectUrlFromOffer(selectedOffer) : null;
-  const selectedOfferRouteIsExternal = selectedOffer ? isExternalOfferRoute(selectedOffer) : false;
-  const selectedOfferIsExternal = selectedOffer
-    ? selectedOfferRouteIsExternal ||
-      isExternalCtaTarget({
-        offer: selectedOffer,
-        product: null,
-        merchantId: String(effectiveMerchantId || ''),
-        redirectUrl: selectedOfferRedirectUrl,
-      })
-    : false;
-  const selectedProductRedirectUrl =
-    !selectedOffer || selectedOfferIsExternal ? getExternalRedirectUrlFromProduct(payload.product) : null;
-  const selectedRedirectUrl = selectedOfferRedirectUrl || selectedProductRedirectUrl;
-  const isExternalPurchaseCta = selectedOffer
-    ? selectedOfferRouteIsExternal ||
-      isExternalCtaTarget({
-        offer: selectedOffer,
-        product: null,
-        merchantId: String(effectiveMerchantId || ''),
-        redirectUrl: selectedRedirectUrl,
-      })
-    : isExternalOfferRoute(payload.product) ||
-      isExternalCtaTarget({
-        offer: null,
-        product: payload.product,
-        merchantId: String(effectiveMerchantId || ''),
-        redirectUrl: selectedRedirectUrl,
-      });
   const selectedMerchantLabel = selectedOffer ? displayMerchantLabel(selectedOffer) : null;
   const externalRetailerLabel =
     selectedMerchantLabel && selectedMerchantLabel !== 'Seller' ? selectedMerchantLabel : null;

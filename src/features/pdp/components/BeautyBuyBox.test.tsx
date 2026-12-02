@@ -24,6 +24,14 @@ describe('Beauty buy-box CTAs', () => {
       render(<Component {...baseProps} unitPrice={4.62} isExternalPurchase />);
       expect(screen.getByRole('button', { name: 'View at retailer · $4.62' })).toBeInTheDocument();
     });
+    it('keeps only the retailer handoff when the item has no price', () => {
+      render(<Component {...baseProps} unitPrice={Number.NaN} isExternalPurchase reapCheckout={{ onOpen: vi.fn() }} />);
+      const handoff = screen.getByRole('button', { name: 'View at retailer' });
+      expect(handoff).toBeEnabled();
+      expect(handoff).not.toHaveTextContent(/[·$]/);
+      expect(screen.queryByRole('button', { name: /Checkout with Reap/ })).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Add to bag' })).toBeNull();
+    });
     it('includes quantity and shipping without rounding to dollars', () => {
       render(<Component {...baseProps} unitPrice={4.62} quantity={2} shippingCost={1.25} />);
       expect(screen.getByRole('button', { name: 'Buy now · $10.49' })).toBeInTheDocument();
