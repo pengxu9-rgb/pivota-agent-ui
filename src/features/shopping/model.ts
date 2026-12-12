@@ -1,3 +1,4 @@
+import { hasShoppingLink } from './productLink';
 import type { ProductResponse } from '@/lib/api';
 
 export type ShoppingBrief = {
@@ -100,6 +101,7 @@ export function unsupportedShoppingRequest(query: string): boolean {
 }
 
 export function deriveBrief(query: string, previous: ShoppingBrief = { intent: '' }): ShoppingBrief {
+  if (hasShoppingLink(query)) return { intent: '' };
   const transition = shoppingTransition(query, previous);
   const retainAll = /\b(?:keep|retain|same|previous)\s+(?:(?:the|same|previous)\s+)?(?:constraints|requirements|preferences)\b/i.test(query);
   const retainBudget = /\b(?:keep|retain|same|previous)\s+(?:(?:the|same|previous)\s+)?budget\b/i.test(query);

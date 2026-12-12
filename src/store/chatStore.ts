@@ -1,3 +1,4 @@
+import { hasShoppingLink, shoppingHistoryText } from '@/features/shopping/productLink'
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
 import type { ProductResponse } from '@/lib/api'
@@ -67,6 +68,12 @@ interface ChatStore {
   updateTask: (patch: Partial<ShoppingTask>, conversationId?: string | null) => void
   toggleSaved: (product: ProductResponse) => void
 }
+
+// Drafts remain editable in the active task. Never serialize a pasted link
+// (including checkout fragments) or include it in a later model request.
+const withoutLinkDraft = (task: ShoppingTask) => hasShoppingLink(task.draft) ? { ...task, draft: '' } : task
+const withoutLinkDrafts = (tasks: Record<string, ShoppingTask>) =>
+  Object.fromEntries(Object.entries(tasks).map(([id, task]) => [id, withoutLinkDraft(task)]))
 
 const STORAGE_KEY = 'pivota-chat-storage'
 const MAX_HISTORY = 20
@@ -153,13 +160,13 @@ function restoreMessages(value: unknown): Message[] {
     return [{
       id: message.id,
       role: message.role,
-      content: message.content,
+      content: shoppingHistoryText(message.content, message.role),
       timestamp: date(message.timestamp),
       ...(Array.isArray(message.products) ? { products: products(message.products) } : {}),
       ...(decision ? { decision } : {}),
       ...(message.kind === 'reply' || message.kind === 'comparison' || message.kind === 'error' ? { kind: message.kind } : {}),
       ...(message.recommendation_paging ? { recommendation_paging: {
-        query: typeof paging.query === 'string' ? paging.query : '',
+        query: typeof paging.query === 'string' && !hasShoppingLink(paging.query) ? paging.query : '',
         page: typeof paging.page === 'number' && paging.page > 0 ? paging.page : 1,
         limit: typeof paging.limit === 'number' && paging.limit > 0 ? paging.limit : 12,
         hasMore: paging.hasMore === true,
@@ -195,13 +202,13 @@ function restoreTask(value: unknown, messages: Message[] = []): ShoppingTask {
     (request.status === 'pending' || request.status === 'complete' || request.status === 'error' || request.status === 'interrupted')
   return {
     ...newShoppingTask(),
-    brief,
-    draft: typeof raw.draft === 'string' ? raw.draft : '',
+    brief: hasShoppingLink(brief.intent) ? { intent: '' } : brief,
+    draft: typeof raw.draft === 'string' && !hasShoppingLink(raw.draft) ? raw.draft : '',
     displayedProducts: Array.isArray(raw.displayedProducts) ? products(raw.displayedProducts) : lastProductReply?.products || [],
     savedProducts: products(raw.savedProducts),
     ...(validRequest ? { request: {
       id: request.id as string,
-      query: request.query as string,
+      query: shoppingHistoryText(request.query as string),
       status: request.status as NonNullable<ShoppingTask['request']>['status'],
     } } : {}),
   }
@@ -219,7 +226,7 @@ export function migrateChatState(input: unknown) {
     const query = messages.find((message) => message.role === 'user')?.content || ''
     return [{
       id: conversation.id,
-      title: typeof conversation.title === 'string' ? conversation.title : titleFor(query),
+      title: typeof conversation.title === 'string' ? shoppingHistoryText(conversation.title) : titleFor(query),
       lastMessage: messages[messages.length - 1]?.content.slice(0, 50) || '',
       timestamp: date(conversation.timestamp),
       messages,
@@ -272,6 +279,7 @@ export const useChatStore = create<ChatStore>()(persist((set, get) => ({
   ...emptyChat(),
 
   addMessage: (message) => {
+    message = { ...message, content: shoppingHistoryText(message.content, message.role) }
     if (message.role === 'user' && !get().currentConversationId) get().createConversation(message.content)
     const newMessage = { ...message, timestamp: new Date() }
     set((state) => {
@@ -316,29 +324,39 @@ export const useChatStore = create<ChatStore>()(persist((set, get) => ({
   }),
 
   createConversation: (firstMessage) => set((state) => {
+    firstMessage = shoppingHistoryText(firstMessage)
     const id = uid()
     const messages = greeting()
     const conversation: Conversation = {
       id, title: titleFor(firstMessage), lastMessage: firstMessage.slice(0, 50), timestamp: new Date(), messages,
     }
     const conversations = sortConversations([conversation, ...state.conversations]).slice(0, MAX_HISTORY)
-    const tasks = pruneTasks(conversations, { ...state.tasks, [id]: { ...state.draftTask } })
+    const tasks = pruneTasks(conversations, withoutLinkDrafts({ ...state.tasks, [id]: state.draftTask }))
     return { conversations, currentConversationId: id, messages, tasks, draftTask: newShoppingTask() }
   }),
 
   switchConversation: (id) => {
     const conversation = get().conversations.find((item) => item.id === id)
-    if (conversation) set({ currentConversationId: id, messages: conversation.messages })
+    if (conversation) set((state) => ({
+      currentConversationId: id, messages: conversation.messages,
+      tasks: withoutLinkDrafts(state.tasks), draftTask: withoutLinkDraft(state.draftTask),
+    }))
   },
 
-  clearMessages: () => set({ currentConversationId: null, messages: greeting(), draftTask: newShoppingTask() }),
+  clearMessages: () => set((state) => ({
+    currentConversationId: null, messages: greeting(), draftTask: newShoppingTask(), tasks: withoutLinkDrafts(state.tasks),
+  })),
   resetForGuest: () => set(emptyChat()),
   setOwnerEmail: (email) => set((state) => {
     if (state.ownerEmail && state.ownerEmail !== email) return { ...emptyChat(), ownerEmail: email }
-    return state.ownerEmail === email ? state : { ownerEmail: email }
+    return state.ownerEmail === email ? state : { ownerEmail: email, tasks: withoutLinkDrafts(state.tasks), draftTask: withoutLinkDraft(state.draftTask) }
   }),
 
   beginRequest: (query, brief) => {
+    if (hasShoppingLink(query)) {
+      query = shoppingHistoryText(query)
+      brief = { intent: '' }
+    }
     const requestId = uid()
     let identity!: RequestIdentity
     set((state) => {
@@ -419,8 +437,8 @@ export const useChatStore = create<ChatStore>()(persist((set, get) => ({
     conversations: state.conversations,
     currentConversationId: state.currentConversationId,
     ownerEmail: state.ownerEmail,
-    tasks: state.tasks,
-    draftTask: state.draftTask,
+    tasks: withoutLinkDrafts(state.tasks),
+    draftTask: withoutLinkDraft(state.draftTask),
   }),
   migrate: migrateChatState,
   merge: (persisted, current) => ({ ...current, ...migrateChatState(persisted), ownerEpoch: uid() }),

@@ -1,3 +1,4 @@
+import { hasShoppingLink, shoppingLinkReply } from './productLink';
 import { sendMessage, getPdpV2, type ProductResponse } from '@/lib/api';
 import { buildDecisionReport, resolveComparison } from './decision';
 import { summarizeDecisionItems } from './evidenceFreshness';
@@ -13,6 +14,10 @@ export async function runShoppingTurn(
   dependencies = { search: sendMessage, readPdp: getPdpV2 },
 ): Promise<{ message: Omit<Message, 'timestamp'>; taskPatch: Partial<ShoppingTask> }> {
   const id = typeof crypto.randomUUID === 'function' ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`;
+  if (hasShoppingLink(query)) return {
+    message: { id, role: 'assistant', kind: 'reply', content: shoppingLinkReply(query), products: [] },
+    taskPatch: { brief: { intent: '' }, displayedProducts: [] },
+  };
   if (unsupportedShoppingRequest(query)) return { message: { id, role: 'assistant', content: 'This shopping task can find products and compare their sourced information. Do you want to start a new product search, or compare products already shown?' }, taskPatch: {} };
   const decisionRequested = isDecisionQuery(query);
   const existing = task.displayedProducts;
