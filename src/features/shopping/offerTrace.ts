@@ -177,8 +177,23 @@ export function selectedOffer(item: Listing, event: 'selected'|'checkout_started
 
 // Advisory metadata for this tab's one exact single-item direct checkout only.
 // Never recover identity from a URL, approximate item match or persisted history.
-export function advisoryOrderTrace(items: Listing[]) {
+export function advisoryOrderTrace(items: Listing[], resolved: {
+  merchant_id: string; offer_id?: string; currency: string;
+  lines?: Array<Partial<Listing> & { unit_price_effective: number }>;
+}) {
   if (!order?.accepted || !order.intent.current() || window.location.pathname !== '/order' ||
-      items.length !== 1 || fingerprint(items[0]) !== order.fingerprint) return {};
+      items.length !== 1 || !Array.isArray(resolved.lines) || resolved.lines.length !== 1) return {};
+  const item = items[0];
+  const line = resolved.lines[0];
+  // Compare the actual create_order payload and its quote. A fallback price
+  // from the original PDP alone cannot substantiate a match.
+  if (!line || item.merchant_id !== resolved.merchant_id || line.variant_id !== item.variant_id ||
+      Number(line.unit_price_effective) !== item.unit_price ||
+      (line.quantity !== undefined && line.quantity !== item.quantity) ||
+      (line.product_id !== undefined && line.product_id !== item.product_id) ||
+      (line.merchant_id !== undefined && line.merchant_id !== resolved.merchant_id) ||
+      (line.offer_id !== undefined && line.offer_id !== resolved.offer_id) ||
+      (line.currency !== undefined && line.currency !== resolved.currency) ||
+      fingerprint({ ...item, offer_id: resolved.offer_id, currency: resolved.currency }) !== order.fingerprint) return {};
   return { offer_trace: { request_id: order.intent.id, action_id: order.action, entry_mode: 'recommendation' } };
 }

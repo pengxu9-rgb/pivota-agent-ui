@@ -2143,19 +2143,48 @@ function OrderFlowInner({
       if (Number.isFinite(price)) lineItemPriceByVariant.set(li.variant_id, price)
     }
 
+    const orderItems = items.map((item) => {
+      const variantId = getVariantIdForItem(item)
+      const effectiveUnitPrice =
+        variantId && lineItemPriceByVariant.has(variantId)
+          ? Number(lineItemPriceByVariant.get(variantId))
+          : item.unit_price
+      return {
+        merchant_id: item.merchant_id || merchantId || 'unknown',
+        product_id: item.product_id,
+        product_title: item.title,
+        ...(variantId ? { variant_id: variantId } : {}),
+        ...(item.sku ? { sku: item.sku } : {}),
+        ...(item.selected_options ? { selected_options: item.selected_options } : {}),
+        quantity: item.quantity,
+        unit_price: effectiveUnitPrice,
+        subtotal: effectiveUnitPrice * item.quantity,
+      }
+    })
+    const orderMerchant = merchantId || 'unknown'
+    const orderCurrency = quoteForOrder.currency || currency
+    const trace = entryMode === 'pdp_direct' && !checkoutToken && !resumeOrder
+      ? advisoryOrderTrace(orderItems, {
+          merchant_id: orderMerchant,
+          offer_id: offerId || undefined,
+          currency: orderCurrency,
+          lines: quoteForOrder.line_items,
+        })
+      : {}
+
     markCheckoutTiming('create_order_started_at_ms', { onlyIfMissing: true })
     const orderResponse = await createOrder({
       // Keep backwards compatibility: merchant_id is still sent even when offer_id is present.
-      merchant_id: merchantId || 'unknown',
+      merchant_id: orderMerchant,
       customer_email: shipping.email,
-      currency: quoteForOrder.currency || currency,
+      currency: orderCurrency,
       ...(offerId ? { offer_id: offerId } : {}),
       ...(quoteForOrder?.quote_id ? { quote_id: quoteForOrder.quote_id } : {}),
       ...(quotedDeliveryOptionRef.current
         ? { selected_delivery_option: quotedDeliveryOptionRef.current }
         : {}),
       metadata: {
-        ...(entryMode === 'pdp_direct' && !checkoutToken && !resumeOrder ? advisoryOrderTrace(items) : {}),
+        ...trace,
         ...(buyerRef ? { buyer_ref: buyerRef } : {}),
         ...(jobId ? { job_id: jobId } : {}),
         ...(market ? { market } : {}),
@@ -2170,24 +2199,7 @@ function OrderFlowInner({
               allow_test_psp_surfaces: true,
             }),
       },
-      items: items.map((item) => {
-        const variantId = getVariantIdForItem(item)
-        const effectiveUnitPrice =
-          variantId && lineItemPriceByVariant.has(variantId)
-            ? Number(lineItemPriceByVariant.get(variantId))
-            : item.unit_price
-        return {
-          merchant_id: item.merchant_id || merchantId || 'unknown',
-          product_id: item.product_id,
-          product_title: item.title,
-          ...(variantId ? { variant_id: variantId } : {}),
-          ...(item.sku ? { sku: item.sku } : {}),
-          ...(item.selected_options ? { selected_options: item.selected_options } : {}),
-          quantity: item.quantity,
-          unit_price: effectiveUnitPrice,
-          subtotal: effectiveUnitPrice * item.quantity,
-        }
-      }),
+      items: orderItems,
       shipping_address: {
         name: shipping.name,
         address_line1: shipping.address_line1,

@@ -116,12 +116,21 @@ it('does not count a default or PDP visit, links seller change, reuses the choic
   expect(second.price_minor).toBe(3800);
   expect(events().find(e => e.event === 'checkout_started')?.choice_action_id).toBe(second.action_id);
   const trace = { offer_trace: {request_id:first.request_id, action_id:second.action_id, entry_mode:'recommendation'} };
-  await waitFor(() => expect(advisoryOrderTrace([switched])).toEqual(trace));
-  expect(advisoryOrderTrace([switched])).toEqual(trace);
+  const line = { variant_id: 'blue', unit_price_effective: 38, quantity: 1 };
+  const resolved = { merchant_id: 'seller_B', offer_id: 'offer_2', currency: 'USD', lines: [line] };
+  await waitFor(() => expect(advisoryOrderTrace([switched], resolved)).toEqual(trace));
+  expect(advisoryOrderTrace([switched], resolved)).toEqual(trace);
   for (const wrong of [item, {...switched,variant_id:'red'}, {...switched,unit_price:39}, {...switched,quantity:2}]) {
-    expect(advisoryOrderTrace([wrong])).toEqual({});
+    expect(advisoryOrderTrace([wrong], resolved)).toEqual({});
   }
-  expect(advisoryOrderTrace([switched,switched])).toEqual({});
+  for (const patch of [
+    {merchant_id:'seller_A'}, {offer_id:'offer_1'}, {currency:'CAD'}, {lines:[]}, {lines:[line,line]},
+    {lines:[{...line,variant_id:'red'}]}, {lines:[{...line,quantity:2}]}, {lines:[{...line,product_id:'other'}]},
+  ]) expect(advisoryOrderTrace([switched], {...resolved,...patch})).toEqual({});
+  expect(advisoryOrderTrace([{...switched, unit_price:35}], {
+    ...resolved, lines:[{...line,unit_price_effective:35}],
+  })).toEqual({});
+  expect(advisoryOrderTrace([switched,switched], resolved)).toEqual({});
   expect(JSON.stringify(post.mock.calls)).not.toMatch(/seller_A|seller_B|offer_1|offer_2|item_1|blue|\?return/);
 });
 
@@ -137,5 +146,5 @@ it('keeps missing acknowledgement and unmatched navigation out of order metadata
   selectedOffer(item,'checkout_started');
   await waitFor(() => expect(post).toHaveBeenCalledTimes(4));
   window.history.replaceState({}, '', '/order');
-  expect(advisoryOrderTrace([item])).toEqual({});
+  expect(advisoryOrderTrace([item], {...item,lines:[{variant_id:'blue',unit_price_effective:38}]})).toEqual({});
 });

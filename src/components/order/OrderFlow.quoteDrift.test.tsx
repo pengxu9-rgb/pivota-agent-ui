@@ -2,6 +2,7 @@ import React from 'react'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import * as offerTrace from '@/features/shopping/offerTrace'
 import OrderFlow, { pickDefaultDeliveryOption } from './OrderFlow'
 
 const previewQuoteMock = vi.fn()
@@ -163,6 +164,29 @@ describe('OrderFlow quote/order delivery-option alignment', () => {
 
   afterEach(() => {
     cleanup()
+  })
+
+  it('uses the submitted order lines and resolved offer and currency for advisory offer matching', async () => {
+    const observed = vi.spyOn(offerTrace, 'advisoryOrderTrace')
+    const quote = {
+      ...nextQuotePayload(), currency: 'CAD',
+      line_items: [{ variant_id: 'var_123', unit_price_effective: 19, quantity: 1 }],
+    }
+    previewQuoteMock.mockResolvedValue(quote)
+    createOrderMock.mockResolvedValue({ order_id: 'ord_trace_1' })
+    processPaymentMock.mockResolvedValue(STRIPE_PENDING_PAYMENT)
+    const { container } = render(<OrderFlow entryMode="pdp_direct" items={[{...ITEMS[0], offer_id:'offer_1'}]} />)
+    fillShippingForm(container)
+    fireEvent.click(screen.getAllByRole('button', { name: /continue to payment/i })[0])
+    await waitFor(() => expect(createOrderMock).toHaveBeenCalled(), { timeout: 10_000 })
+    const order = createOrderMock.mock.calls[0][0]
+    expect(order.items[0].unit_price).toBe(19)
+    expect(order.currency).toBe('CAD')
+    expect(observed).toHaveBeenCalledWith(order.items, {
+      merchant_id: order.merchant_id, offer_id: 'offer_1', currency: 'CAD', lines: quote.line_items,
+    })
+    expect(order.metadata.offer_trace).toBeUndefined()
+    observed.mockRestore()
   })
 
   it('does not put the display-only auto-selected option on an order the quote never priced', async () => {
