@@ -35,3 +35,22 @@ The kit verifies the gateway-issued HTTPS test link and signs a local link for t
 The screens require development and explicit public opt-in. The handler separately requires server opt-in, a fresh secret, distinct ports and the matching loopback origin. Production must return 404 for GET /ops/agenpaz and POST /api/ops/agenpaz, even with the flags set. In trial mode cart, embed, chat and normal checkout entry points are suppressed on these screens. Outside trial mode ordinary shopping remains unchanged.
 
 Keep the kit local. It does not provide production authentication, merchant coverage, payment certification, settlement, refunds or durable recovery. Do not expose it to partners, enter credentials, or connect the fixtures to payment providers.
+
+## Saved-card exercise
+
+This separate development mode replaces the hosted trial screen locally. It reuses Shopping Agent's trial home and the [AgenPaz lockup](https://github.com/pengxu9-rgb/PIVOTA-Agent/blob/f67f134289b4e65fa5718a5ab818b16d0de63141/src/agenpas/assets/agenpaz-lockup-light.svg) for an embedded review. It never opens the hosted approval page or calls an Evonet, merchant or payment endpoint. The link and catalog choices select a single hardcoded US fixture. The extra verification screen simulates a challenge without requesting a passkey.
+
+With Node 24, installed UI dependencies, Python 3.11+ and the companion backend checkout containing `scripts/saved_card_trial.py`, run this from the UI repo on macOS or Linux.
+
+```sh
+python3 scripts/run_saved_card_trial.py --backend /path/to/pivota-backend
+```
+
+The launcher stages both committed HEADs in a temporary directory with a random test secret. It removes the storefront's remote font import from the disposable copy. It binds the UI and fixture to 127.0.0.1 on ports 40162 and 41766. Override them with `--port` and `--fixture-port`. Do not reuse these flags, credentials or session logic in a deployed service.
+
+1. Open http://127.0.0.1:40162/ in a fresh private browser session. Use the sample link and Send, or open the trial and choose Pivota catalog.
+2. Choose a scenario and review the seller, variant, quantity, full USD 51.49 quote, address and saved test card. Only the explicit confirmation button advances the review. The quote expires in five minutes. You may also cancel.
+3. Expect one of five results. A match finishes the test, a challenge waits for a second test action, a price change stops before simulated payment, a decline creates no order and a missing receipt stays on hold. Refresh and reload should keep terminal actions closed.
+4. Use a separate private browser profile for each case. Ctrl+C stops both processes and discards the session state.
+
+The fixture cookie only distinguishes test browsers. Production still needs authenticated buyer evidence, a fresh enforceable merchant quote, durable single-use consumption and written confirmation of the applicable partner program. A typed reply, card choice or matching review digest alone cannot authorize a transaction.
