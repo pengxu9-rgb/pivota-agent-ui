@@ -99,12 +99,14 @@ export default function RootLayout({
       </head>
       <body className="antialiased font-sans">
         <ThemeProvider defaultTheme="light" storageKey="pivota-ui-theme">
+          {!showAgenPazTrial() && <>
           <AuthInitGate />
           <Suspense fallback={null}>
             <AuroraEmbedBridge />
           </Suspense>
+          </>}
           {children}
-          <CartDrawer />
+          {!showAgenPazTrial() && <CartDrawer />}
           <Toaster position="top-center" richColors />
         </ThemeProvider>
       </body>

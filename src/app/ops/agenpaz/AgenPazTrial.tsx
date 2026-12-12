@@ -2,27 +2,28 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
-import { ArrowLeft, ArrowRight, Check, CircleCheck, Clock3, LockKeyhole, RefreshCw } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Check, CircleCheck, Clock3, ExternalLink, RefreshCw } from 'lucide-react';
 import { Button } from '@/components/ui/editorial/Button';
 import { sampleLink } from '@/lib/agenpazTrial/display';
 
 type Scenario = 'success' | 'hold';
-type Operation = 'status' | 'prepare' | 'start' | 'approve';
+type Operation = 'status' | 'prepare' | 'start' | 'catalog';
 type Command = { op: 'status' } | { op: 'prepare'; scenario: Scenario; product_url: string }
-  | { op: 'start' | 'approve'; intent: string };
+  | { op: 'start'; intent: string } | {op:'catalog'};
 type Item = {
-  state: 'prepared' | 'awaiting_approval' | 'completed' | 'held';
+  state: 'prepared' | 'buyer_page' | 'completed' | 'held';
   intent: string;
   scenario: Scenario;
   product_name: string;
   variant_title: string;
   quantity: number;
   unit_minor: number;
+  card?: { title: string; description: string; image: string };
   ceiling_minor?: number;
   total_minor?: number;
 };
 type View = Item | { state: 'idle' | 'unsupported' | 'choose_variant' };
-const stages = ['Link', 'Review', 'Approval', 'Result'];
+const stages = ['Item', 'Review', 'AgenPaz', 'Result'];
 const usd = (minor: number) => (minor / 100).toLocaleString('en-US', { style: 'currency', currency: 'USD' });
 
 function Stepper({ index }: { index: number }) {
@@ -76,6 +77,7 @@ function OrderSummary({ item }: { item: Item }) {
 export default function AgenPazTrial() {
   const [link, setLink] = useState('');
   const [scenario, setScenario] = useState<Scenario>('success');
+  const [catalog, setCatalog] = useState(false);
   const [view, setView] = useState<View | null>(null);
   const [pending, setPending] = useState<Operation | null>('status');
   const [error, setError] = useState(false);
@@ -92,7 +94,7 @@ export default function AgenPazTrial() {
     setPending(command.op);
     setError(false);
     if ('intent' in command && progress.current) {
-      progress.current.step = command.op === 'start' ? 2 : 3;
+      progress.current.step = 2;
     }
     try {
       const response = await fetch('/api/ops/agenpaz', {
@@ -103,10 +105,20 @@ export default function AgenPazTrial() {
       const result = await response.json() as View;
       if (active.current !== controller || controller.signal.aborted) throw new Error();
       const previous = progress.current;
+      if (command.op === 'catalog') {
+        const hit = result as unknown as Record<string, unknown>;
+        if (hit.state !== 'catalog' || hit.product_url !== sampleLink ||
+            hit.product_name !== 'New Shade' || hit.variant_title !== 'Blue') throw new Error();
+        setCatalog(true);
+        setLink(sampleLink);
+        setView({state:'idle'});
+        return;
+      }
       if ('intent' in result) {
-        const step = result.state === 'prepared' ? 1 : result.state === 'awaiting_approval' ? 2 : 3;
-        if (!['prepared', 'awaiting_approval', 'completed', 'held'].includes(result.state)
+        const step = result.state === 'prepared' ? 1 : result.state === 'buyer_page' ? 2 : 3;
+        if (!['prepared', 'buyer_page', 'completed', 'held'].includes(result.state)
             || !/^[0-9a-f]{32}$/.test(result.intent)
+            || (result.state === 'buyer_page' && !result.card)
             || (previous && previous.step >= 2 && (result.intent !== previous.intent
               || result.scenario !== previous.scenario || step < previous.step))) throw new Error();
         progress.current = { intent: result.intent, scenario: result.scenario, step };
@@ -141,13 +153,20 @@ export default function AgenPazTrial() {
     };
   }, [call]);
 
+  useEffect(() => {
+    if (view?.state !== 'buyer_page') return;
+    const refresh = () => { if (document.visibilityState === 'visible') void call({op:'status'}); };
+    document.addEventListener('visibilitychange', refresh);
+    return () => document.removeEventListener('visibilitychange', refresh);
+  }, [call, view?.state]);
+
   const busy = pending !== null;
   const item = view && 'intent' in view ? view : null;
-  const stage = item ? (item.state === 'prepared' ? 1 : item.state === 'awaiting_approval' ? 2 : 3) : 0;
+  const stage = item ? (item.state === 'prepared' ? 1 : item.state === 'buyer_page' ? 2 : 3) : 0;
   const held = item?.state === 'held';
-  const title = !view ? 'Checking trial status' : !item ? 'Start with a product link'
+  const title = !view ? 'Checking trial status' : !item ? 'Choose a product'
     : item.state === 'prepared' ? 'Review your selection'
-    : item.state === 'awaiting_approval' ? 'Approve with AgenPaz'
+    : item.state === 'buyer_page' ? 'Continue on AgenPaz'
     : held ? 'Order confirmation missing' : 'Order confirmed';
 
   return (
@@ -184,6 +203,15 @@ export default function AgenPazTrial() {
               if (!busy && !error && link.trim()) void call({ op: 'prepare', product_url: link.trim(), scenario });
             }}>
               <fieldset disabled={busy || error} className="min-w-0">
+                <div className="mb-4 flex gap-2">
+                  <button type="button" aria-pressed={!catalog} className={`rounded-full px-4 py-2 text-sm ${!catalog ? 'bg-ink text-paper' : 'border border-hairline'}`}
+                    onClick={() => { setCatalog(false); setView({state:'idle'}); setLink(''); }}>Paste link</button>
+                  <button type="button" aria-pressed={catalog} className={`rounded-full px-4 py-2 text-sm ${catalog ? 'bg-ink text-paper' : 'border border-hairline'}`}
+                    onClick={() => void call({op:'catalog'})}>Pivota catalog</button>
+                </div>
+                {catalog ? <div className="rounded-xl border border-hairline p-4">
+                  <p className="text-sm font-medium">New Shade · Blue</p><p className="mt-1 text-xs text-ink-muted">Sample catalog result · store.example</p>
+                </div> : <>
                 <div className="flex items-center justify-between gap-3">
                   <label className="text-sm font-medium" htmlFor="trial-link">Product link</label>
                   <button type="button" className="py-2 text-sm font-medium text-cd-primary underline underline-offset-4" onClick={() => {
@@ -198,6 +226,7 @@ export default function AgenPazTrial() {
                 <p className="mt-2 text-xs text-ink-muted">Only the sample link works here. Use a separate browser profile for each scenario.</p>
                 {view.state === 'unsupported' && <p role="alert" className="mt-2 text-sm text-terracotta-ink">This link is unavailable in the simulation. Use the sample link.</p>}
                 {view.state === 'choose_variant' && <p role="alert" className="mt-2 text-sm text-terracotta-ink">Choose the Blue variant using the sample link.</p>}
+                </>}
                 <fieldset className="mt-6 space-y-2">
                   <legend className="mb-2 text-sm font-medium">Choose a scenario</legend>
                   {(['success', 'hold'] as const).map((value) => (
@@ -218,7 +247,7 @@ export default function AgenPazTrial() {
               {held && <p role="alert" className="mb-5 rounded-xl bg-terracotta-bg p-4 text-sm leading-relaxed text-terracotta-ink">
                 The payment partner reported payment, but the store hasn’t confirmed an order. Do not pay again. This attempt is on hold for review.
               </p>}
-              <OrderSummary item={item} />
+              {item.state !== 'buyer_page' && <OrderSummary item={item} />}
               {item.state === 'prepared' && <>
                 <p className="mt-4 text-sm text-ink-muted">Shipping and tax are calculated during checkout. You’ll review a limit before approval.</p>
                 <Button size="lg" className="mt-6 w-full" disabled={busy || error} onClick={() => void call({ op: 'start', intent: item.intent })}>
@@ -226,11 +255,31 @@ export default function AgenPazTrial() {
                 </Button>
                 <Button variant="ghost" className="mt-2 w-full" disabled={busy || error} onClick={() => setView({ state: 'idle' })}>Edit selection</Button>
               </>}
-              {item.state === 'awaiting_approval' && <>
-                <p className="mt-4 text-sm leading-relaxed text-ink-muted">The limit covers the items, shipping and tax. This simulated buyer approval cannot charge a card or send an order.</p>
-                <Button className="mt-6 w-full" size="lg" disabled={busy || error} onClick={() => void call({ op: 'approve', intent: item.intent })}>
-                  <LockKeyhole size={16} aria-hidden="true" />{pending === 'approve' ? 'Checking status…' : 'Approve simulation'}
-                </Button>
+              {item.state === 'buyer_page' && item.card && <>
+                <form action="/api/ops/agenpaz" method="post" target="_blank" rel="noopener">
+                  <input type="hidden" name="intent" value={item.intent} />
+                  <button disabled={busy || error} type="submit"
+                    className="group block w-full overflow-hidden rounded-2xl border border-hairline bg-white text-left transition hover:shadow-md disabled:opacity-60">
+                    {/* The original gateway preview image may be served cross-origin. */}
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img className="block aspect-[1200/630] w-full" alt="" src={item.card.image} width="1200" height="630" referrerPolicy="no-referrer" />
+                    <span className="flex items-center justify-between gap-2 border-t border-hairline p-4">
+                      <span>
+                        <span className="block text-base font-semibold">{item.card.title}</span>
+                        <span className="mt-1 block text-sm text-ink-muted">{item.card.description}</span>
+                      </span>
+                      <ExternalLink size={18} aria-hidden="true" />
+                    </span>
+                  </button>
+                </form>
+                <p className="mt-4 text-sm leading-relaxed text-ink-muted">
+                  The card opens the AgenPaz buyer page in a new tab. Use the sample details below. Return here to refresh the status.
+                </p>
+                <details className="mt-3 rounded-xl bg-paper px-4 py-3 text-sm">
+                  <summary className="cursor-pointer font-medium">Sample shipping details</summary>
+                  <p className="mt-2 leading-relaxed">Patneedle Examplenee · pat@example.test · +15125550199<br />77 Needle Lane, Needleton, TX 78799, US</p>
+                  <p className="mt-2">Use only the simulated saved card. Never enter personal details or a real payment method.</p>
+                </details>
               </>}
               {item.state === 'completed' && <p className="mt-4 rounded-xl bg-sage-bg p-4 text-sm leading-relaxed text-ink-2">The simulated payment and store receipt match. No real order was placed.</p>}
             </div>

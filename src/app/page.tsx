@@ -172,7 +172,7 @@ function AuroraEmbedCartHost() {
 }
 
 export default function HomePage() {
-  const isEmbed = useMemo(() => isAuroraEmbedMode(), []);
+  const isEmbed = useMemo(() => !showAgenPazTrial() && isAuroraEmbedMode(), []);
   return isEmbed ? <AuroraEmbedCartHost /> : <HomePageApp />;
 }
 
