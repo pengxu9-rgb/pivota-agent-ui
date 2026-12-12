@@ -19,33 +19,59 @@ export function sizeMatch(requested: string | undefined, evidence: string): 'mat
     if (seen.some(m => m.count !== wanted.count)) return 'conflict';
     return seen.length ? 'match' : 'unknown';
   }
-  const normalized = (s: string) => s.toLowerCase().replace(/\bsize\s+/, '').trim();
+  // US search uses US sizes when no system is given. Never convert UK/EU
+  // without a size chart for the actual product.
+  const normalized = (s: string) => s.toLowerCase().replace(/\bsize\s+/, '').trim().replace(/^us\s*/, '');
   const selected = normalized(evidence);
   if (normalized(requested) === selected) return 'match';
-  const simple = /^(?:(?:us|uk|eu)\s+)?(?:\d+(?:\.\d+)?|xx?s|s|m|l|x{1,3}l|small|medium|large)$/;
+  const simple = /^(?:(?:uk|eu)\s+)?(?:\d+(?:\.\d+)?|xx?s|s|m|l|x{1,3}l|small|medium|large)$/;
   return simple.test(selected) && simple.test(normalized(requested)) ? 'conflict' : 'unknown';
 }
 
+const numericSize = /\b(?:(?:US|UK|EU)\s+size\s+|size\s+(?:(?:US|UK|EU)\s+)?|(?:US|UK|EU)\s+)\d+(?:\.\d+)?\b/gi;
+const optionSize = /^(?:size|volume|weight|shoe size|clothing size)$/i;
+
+function reportedSizes(product: ProductResponse, selected?: string) {
+  const options = product.discoveryOffer?.options.filter(o => optionSize.test(o.name)).map(o => o.label) || [];
+  const attributes = typeof product.attributes?.size === 'string' || typeof product.attributes?.size === 'number'
+    ? [String(product.attributes.size)] : [];
+  const variant = [selected, product.discoveryOffer?.variantTitle].flatMap(value =>
+    value && value !== product.title && !/^default( title)?$/i.test(value) ? value.split(/\s*[/|]\s*/) : []);
+  const explicit = [product.title, ...variant].flatMap(value => [
+    ...(value.match(measurements) || []).filter(m => !/^[45]G$/.test(m)), ...(value.match(numericSize) || []),
+  ]);
+  return [...options, ...attributes, ...explicit, ...variant.filter(v => /^(?:\d+(?:\.\d+)?|xx?s|s|m|l|x{1,3}l|small|medium|large)$/i.test(v))];
+}
+
+// A label on a card cannot override a conflicting title or selected variant.
+export function productSizeMatch(product: ProductResponse, requested?: string, selected?: string) {
+  const evidence = reportedSizes(product, selected).map(label => sizeMatch(requested, label));
+  return evidence.includes('conflict') ? 'conflict' : evidence.includes('match') ? 'match' : 'unknown';
+}
+
 export function listedSize(product: ProductResponse) {
-  const variant = product.discoveryOffer?.variantTitle;
-  const label = variant && !/^default title$/i.test(variant) ? variant : undefined;
-  const fromTitle = product.title.match(measurements)?.find(m => !/^[45]G$/.test(m));
-  return String(product.attributes?.size || label || fromTitle || '');
+  return reportedSizes(product)[0] || '';
 }
 
 const tokens = (value: string) => value.normalize('NFKC').toLowerCase().replace(/\bspf\s*(\d+)/g, 'spf $1')
   .match(/[\p{L}\p{N}]+/gu) || [];
-const extras = new Set(['case', 'cover', 'holder', 'replacement', 'compatible', 'accessory', 'protector', 'refill', 'dupe', 'sample', 'bundle', 'mini', 'max', 'plus', 'pro', 'ultra', 'stick', 'body', 'lip', 'tinted']);
+const extras = new Set(['battery', 'batteries', 'charger', 'cable', 'adapter', 'earpads', 'pads', 'earcups', 'sleeve', 'strap', 'cases', 'case', 'cover', 'holder', 'replacement', 'compatible', 'accessory', 'protector', 'refill', 'dupe', 'sample', 'bundle', 'mini', 'max', 'plus', 'pro', 'ultra', 'stick', 'body', 'lip', 'tinted']);
 
 // Require the identifiers in a named request, including the SPF or model.
 // Category searches keep the provider's relevance order when scores tie.
 function relevance(product: ProductResponse, brief: ShoppingBrief) {
+  const color = brief.intent.match(/\bin\s+([\p{L}]+)\s*$/iu)?.[1]?.toLowerCase();
+  const shades = product.discoveryOffer?.options.filter(o => /^(?:colou?r|shade)$/i.test(o.name)).map(o => o.label)
+    || (typeof product.attributes?.color === 'string' ? [product.attributes.color] : []);
+  if (color && shades.some(shade => !tokens(shade).includes(color))) return -1;
   const name = brief.intent.split(/\s+(?:for|with|without|from|like|in)\s+/i)[0];
   const wanted = new Set(tokens(name.replace(/^the\s+/i, '')));
   const title = tokens(product.title);
   const terms = new Set([...tokens(product.brand || ''), ...title]);
   const matched = [...wanted].filter(t => terms.has(t)).length;
-  if (brief.namedProduct && (matched !== wanted.size || !matched ||
+  const accessoryFor = /\bfor\b/i.test(product.title) && !/\bfor\b/i.test(brief.intent) &&
+    ![...wanted].some(t => tokens(product.title.split(/\bfor\b/i)[0]).includes(t));
+  if (brief.namedProduct && (accessoryFor || matched !== wanted.size || !matched ||
     title.some(t => extras.has(t) && !wanted.has(t)))) return -1;
   const spf = name.match(/\bspf\s*(\d+)\b/i)?.[1];
   if (spf && product.title.match(/\bspf\s*(\d+)\b/i)?.[1] !== spf) return -1;
@@ -62,7 +88,7 @@ export function rankCandidates(products: ProductResponse[], brief: ShoppingBrief
     const score = relevance(product, brief);
     if (score < 0 || seen.has(key)) return [];
     seen.add(key);
-    const size = sizeMatch(brief.requestedSize, listedSize(product));
+    const size = productSizeMatch(product, brief.requestedSize);
     return [{ product, score, position: rank[provider]++, size: size === 'match' ? 1 : size === 'conflict' ? -1 : 0 }];
   });
   return ranked.sort((a, b) => Number(b.product.in_stock) - Number(a.product.in_stock)

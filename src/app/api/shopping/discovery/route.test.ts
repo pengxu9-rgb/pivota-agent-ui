@@ -1,9 +1,11 @@
 // @vitest-environment node
+import { createHmac } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { POST } from './route';
 
 const gateway = 'https://gateway.pivota.cc';
 const secret = 'd'.repeat(48);
+const canaryKey = 'k'.repeat(48);
 const query = 'Supergoop! Unseen Sunscreen SPF 50';
 const body = { query, market: 'US' };
 const item = {
@@ -17,6 +19,12 @@ const item = {
 };
 const upstream = vi.fn<typeof fetch>();
 
+function canaryCookie(issued: number, key = canaryKey) {
+  const signed = 'v1.' + issued + '.' + 'abcd'.repeat(8);
+  const mac = createHmac('sha256', key).update('agent.pivota.cc|shopping-discovery|' + signed).digest('hex');
+  return '__Host-pv_discovery=' + signed + '.' + mac;
+}
+
 function request(data: unknown = body, headers: Record<string, string> = {}) {
   return new Request('https://agent.pivota.cc/api/shopping/discovery', {
     method: 'POST', body: typeof data === 'string' ? data : JSON.stringify(data),
@@ -29,6 +37,8 @@ beforeEach(() => {
   vi.stubGlobal('fetch', upstream.mockReset());
   vi.stubEnv('SHOPPING_AGENT_DISCOVERY_ENABLED', '1');
   vi.stubEnv('SHOPPING_AGENT_DISCOVERY_SECRET', secret);
+  vi.stubEnv('SHOPPING_AGENT_DISCOVERY_AUDIENCE', 'us-public');
+  vi.stubEnv('SHOPPING_AGENT_DISCOVERY_CANARY_KEY', '');
   for (const name of ['SHOP_UPSTREAM_API_URL', 'SHOP_GATEWAY_UPSTREAM_BASE_URL', 'SHOP_GATEWAY_AGENT_BASE_URL']) {
     vi.stubEnv(name, '');
   }
@@ -40,6 +50,69 @@ afterEach(() => {
 });
 
 describe('Shopping Agent discovery proxy', () => {
+  it.each(['', 'public', 'US-public', 'us-public ', 'true'])('does not enable a public host for audience %j', async audience => {
+    vi.stubEnv('SHOPPING_AGENT_DISCOVERY_AUDIENCE', audience);
+    vi.stubEnv('SHOPPING_AGENT_DISCOVERY_CANARY_KEY', canaryKey);
+    const cookie = canaryCookie(Math.floor(Date.now() / 1000));
+    expect((await POST(request(body, { cookie }))).status).toBe(403);
+    expect(upstream).not.toHaveBeenCalled();
+  });
+
+  it('accepts a signed cookie only during the 15-minute window and never forwards or renews it', async () => {
+    vi.stubEnv('NODE_ENV', 'production');
+    vi.stubEnv('SHOPPING_AGENT_DISCOVERY_AUDIENCE', 'canary');
+    vi.stubEnv('SHOPPING_AGENT_DISCOVERY_CANARY_KEY', canaryKey);
+    const now = 1_800_000_000;
+    vi.spyOn(Date, 'now').mockReturnValue(now * 1000);
+    const valid = canaryCookie(now - 899);
+    for (const cookie of ['', 'pv_market=US', valid + '; ' + valid, valid + 'x', valid.replace('abcd', 'abce'),
+      canaryCookie(now - 900), canaryCookie(now + 1), canaryCookie(now, secret), 'pv_market=SG; ' + valid]) {
+      expect((await POST(request(body, { cookie }))).status).toBe(403);
+    }
+    expect(upstream).not.toHaveBeenCalled();
+    upstream.mockResolvedValueOnce(Response.json({ market: 'US', products: [] }));
+    const result = await POST(request(body, { cookie: 'pv_market=US; ' + valid + '; session=other' }));
+    expect(result.status).toBe(200);
+    expect(result.headers.has('set-cookie')).toBe(false);
+    expect(upstream.mock.calls[0][1]?.headers).toEqual({
+      'Content-Type': 'application/json', Authorization: 'Bearer ' + secret,
+    });
+    expect(JSON.stringify(upstream.mock.calls)).not.toContain(valid);
+    expect(JSON.stringify(upstream.mock.calls)).not.toContain(canaryKey);
+  });
+
+  it('requires a separate strong canary key and rejects access via headers or query string', async () => {
+    vi.stubEnv('SHOPPING_AGENT_DISCOVERY_AUDIENCE', 'canary');
+    const now = Math.floor(Date.now() / 1000);
+    for (const key of ['', 'k'.repeat(31), 'k'.repeat(129), secret]) {
+      vi.stubEnv('SHOPPING_AGENT_DISCOVERY_CANARY_KEY', key);
+      expect((await POST(request(body, { cookie: canaryCookie(now, key) }))).status).toBe(403);
+    }
+    vi.stubEnv('SHOPPING_AGENT_DISCOVERY_CANARY_KEY', canaryKey);
+    const cookie = canaryCookie(now);
+    const req = request(body, { 'x-discovery-canary': cookie });
+    expect((await POST(req)).status).toBe(403);
+    const withQuery = new Request(req.url + '?' + cookie, {
+      method: 'POST', headers: request(body, { cookie }).headers, body: JSON.stringify(body),
+    });
+    expect((await POST(withQuery)).status).toBe(403);
+    expect(upstream).not.toHaveBeenCalled();
+  });
+
+  it.each(['1.7 fl oz', 'size 10', '50 ml'])('keeps %s separate from the product name', async requested_size => {
+    upstream.mockResolvedValueOnce(Response.json({ market: 'US', products: [] }));
+    const data = { ...body, requested_size };
+    expect((await POST(request(data))).status).toBe(200);
+    expect(JSON.parse(String(upstream.mock.calls[0][1]?.body))).toEqual(data);
+  });
+
+  it.each([null, '', 5, {}, ['size 10'], 'text', 'size 10 extra', '1.7 fl oz\n', 'size 1234567890',
+    'size\t10', '1' + ' '.repeat(62) + 'ml', '1.7 fl oz name@example.com'])(
+    'rejects a malformed or private size before fetch', async requested_size => {
+      expect((await POST(request({ ...body, requested_size }))).status).toBe(400);
+      expect(upstream).not.toHaveBeenCalled();
+    });
+
   it('forwards only the product query, market and dedicated authorization, retaining provider attribution', async () => {
     const row = { ...item, options: [{ ...item.options[0], internal: secret }], debug: secret };
     upstream.mockResolvedValueOnce(Response.json({ market: 'US', products: [row], token: secret },
@@ -81,6 +154,7 @@ describe('Shopping Agent discovery proxy', () => {
   });
 
   it('requires an explicitly local gateway for local development and excludes loopback from production', async () => {
+    vi.stubEnv('SHOPPING_AGENT_DISCOVERY_AUDIENCE', '');
     const headers = { origin: 'http://127.0.0.1:3000', host: '127.0.0.1:3000' };
     expect((await POST(request(body, headers))).status).toBe(403);
     vi.stubEnv('SHOP_UPSTREAM_API_URL', 'http://localhost:3100');

@@ -1,5 +1,7 @@
 import 'server-only';
+import { createHmac, timingSafeEqual } from 'node:crypto';
 import { NextResponse } from 'next/server';
+import { isRequestedSize } from '@/features/shopping/model';
 import { hasShoppingLink } from '@/features/shopping/productLink';
 import { hasSensitiveShoppingText } from '@/features/shopping/sensitiveShoppingText';
 import { resolveBuyerMarket } from '@/lib/buyerMarket';
@@ -11,6 +13,7 @@ const GATEWAY = 'https://gateway.pivota.cc';
 const LOCAL = /^http:\/\/(?:127\.0\.0\.1|localhost):[1-9]\d{0,4}$/;
 const MAX_ROWS = 20;
 const MAX_PENDING = 8;
+const SERVER_KEY = /^[A-Za-z0-9_-]{32,128}$/;
 let pending = 0;
 
 function reply(status: number, products: unknown[] = []) {
@@ -20,15 +23,36 @@ function reply(status: number, products: unknown[] = []) {
   });
 }
 
+// The controller provisions a short-lived HttpOnly __Host- cookie for testers.
+// Only verify here. Neither the canary key nor the cookie goes to the gateway.
+function audienceAllows(req: Request, gatewaySecret: string): boolean {
+  const audience = process.env.SHOPPING_AGENT_DISCOVERY_AUDIENCE;
+  if (audience === 'us-public') return true;
+  if (audience !== 'canary') return false;
+  const key = process.env.SHOPPING_AGENT_DISCOVERY_CANARY_KEY;
+  if (!key || !SERVER_KEY.test(key) || key === gatewaySecret) return false;
+
+  const cookies = (req.headers.get('cookie') || '').split(';').map(c => c.trim())
+    .filter(c => c.startsWith('__Host-pv_discovery='));
+  if (cookies.length !== 1) return false;
+  const parsed = /^__Host-pv_discovery=(v1\.(\d{10})\.[a-f0-9]{32})\.([a-f0-9]{64})$/.exec(cookies[0]);
+  if (!parsed) return false;
+  const age = Math.floor(Date.now() / 1000) - Number(parsed[2]);
+  if (age < 0 || age >= 900) return false;
+  const mac = createHmac('sha256', key).update('agent.pivota.cc|shopping-discovery|' + parsed[1]).digest();
+  return timingSafeEqual(mac, Buffer.from(parsed[3], 'hex'));
+}
+
 // Host and Origin are the public pair. Behind the load balancer Next sees
 // internal plain HTTP. Never derive the bearer destination from request headers.
-function discoveryTarget(req: Request) {
+function discoveryTarget(req: Request, secret: string) {
   const origin = req.headers.get('origin');
   const site = req.headers.get('sec-fetch-site');
-  if (!origin || (site !== null && site !== 'same-origin')) return null;
+  if (!origin || req.url.includes('?') || (site !== null && site !== 'same-origin')) return null;
   const local = process.env.NODE_ENV !== 'production' && LOCAL.test(origin);
   if (!local && origin !== 'https://agent.pivota.cc') return null;
   if (origin !== (local ? 'http://' : 'https://') + req.headers.get('host')) return null;
+  if (!local && !audienceAllows(req, secret)) return null;
 
   // Match /api/gateway's config precedence, but pin the exact destination.
   // A local test also requires an explicitly configured loopback gateway.
@@ -103,16 +127,19 @@ function publicRow(row: unknown) {
 export async function POST(req: Request) {
   const secret = process.env.SHOPPING_AGENT_DISCOVERY_SECRET;
   if (process.env.SHOPPING_AGENT_DISCOVERY_ENABLED !== '1' || !secret
-      || !/^[A-Za-z0-9_-]{32,128}$/.test(secret)) return reply(404);
-  const target = discoveryTarget(req);
+      || !SERVER_KEY.test(secret)) return reply(404);
+  const target = discoveryTarget(req, secret);
   if (!target || resolveBuyerMarket(undefined, req.headers.get('cookie')) !== 'US') return reply(403);
   if (pending >= MAX_PENDING) return reply(429);
 
   pending++;
   try {
     const body = await readJson(req, 2048, AbortSignal.any([req.signal, AbortSignal.timeout(800)]));
-    if (!record(body) || Object.keys(body).length !== 2 || body.market !== 'US'
+    if (!record(body) || Object.keys(body).some(key => !['query', 'market', 'requested_size'].includes(key)) || body.market !== 'US'
         || typeof body.query !== 'string' || body.query.length > 160) return reply(400);
+    const requestedSize = body.requested_size;
+    if (requestedSize !== undefined && (typeof requestedSize !== 'string'
+        || !isRequestedSize(requestedSize) || hasSensitiveShoppingText(requestedSize))) return reply(400);
     const query = body.query.trim();
     if (query.length < 2 || /[\p{Cc}\p{Cf}]/u.test(body.query)
         || hasShoppingLink(query.normalize('NFKC')) || hasSensitiveShoppingText(query)) return reply(400);
@@ -121,7 +148,7 @@ export async function POST(req: Request) {
     const upstream = await fetch(target, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + secret },
-      body: JSON.stringify({ query, market: 'US' }),
+      body: JSON.stringify({ query, market: 'US', requested_size: requestedSize }),
       signal, cache: 'no-store', redirect: 'error', credentials: 'omit',
     });
     if (upstream.status !== 200) {

@@ -52,7 +52,7 @@ export function shopifyResults(payload: unknown, requestedAt: number): ProductRe
   return payload.products.slice(0, 20).flatMap(row => parseOffer(row, requestedAt + 10 * 60_000));
 }
 
-export async function searchShopify(query: string, signal?: AbortSignal): Promise<ProductResponse[]> {
+export async function searchShopify(query: string, signal?: AbortSignal, requestedSize?: string): Promise<ProductResponse[]> {
   if (typeof window === 'undefined' || resolveBuyerMarket() !== 'US' || query.length < 2 ||
     query.length > 160 || hasShoppingLink(query) || hasSensitiveShoppingText(query)) return [];
   const requestedAt = Date.now();
@@ -64,7 +64,7 @@ export async function searchShopify(query: string, signal?: AbortSignal): Promis
   try {
     const response = await fetch('/api/shopping/discovery', {
       method: 'POST', headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({query, market: 'US'}), cache: 'no-store', redirect: 'error', signal: controller.signal,
+      body: JSON.stringify({query, market: 'US', requested_size: requestedSize}), cache: 'no-store', redirect: 'error', signal: controller.signal,
     });
     if (!response.ok) return [];
     return shopifyResults(await response.json(), requestedAt);

@@ -103,6 +103,66 @@ describe('US Shopping Agent discovery', () => {
     expect(rankCandidates([...indexed, offer()], deriveBrief('sunscreen'))[1].source).toBe(row.source);
   });
 
+  it.each([
+    ['airpods pro', 'Samsung Galaxy S24'],
+    ['sony headphones', 'AirPods Pro 2'],
+    ['AirPods Pro 2', 'AirPods Pro 2 Charger'],
+    ['AirPods Pro 2', 'Battery for AirPods Pro 2'],
+    ['Sony WH-1000XM5', 'Sony WH-1000XM5 Ear Pads'],
+  ])('does not return an accessory or unrelated product for %s', async (query, wrong) => {
+    const result = await run(query, deps([internal(wrong)], []));
+    expect(result.message.products?.length || 0).toBe(0);
+  });
+
+  it.each([
+    {title: title + ' 0.5 fl oz', variant_title: 'Blue', options: []},
+    {variant_title: '0.5 fl oz'},
+    {options: [{name:'Size',label:'1.7 fl oz'}, {name:'Volume',label:'0.5 fl oz'}]},
+  ])('excludes conflicting size evidence across title, option and variant %j', async conflict => {
+    expect((await run(prompt, deps([], [offer(conflict)]))).message.products).toEqual([]);
+  });
+
+  it('prioritizes the required size before the gateway limit while preserving the search name', async () => {
+    const post = vi.fn().mockResolvedValue(Response.json({market:'US',products:[row]}));
+    vi.stubGlobal('fetch', post);
+    const result = await runShoppingTurn(prompt, newShoppingTask(), deriveBrief(prompt), {}, {...deps(), discover: searchShopify});
+    expect(JSON.parse(post.mock.calls[0][1].body)).toEqual({query:name, market:'US', requested_size:'1.7 fl oz'});
+    expect(result.message.products?.[0].variant_id).toBe(row.variant_id);
+  });
+
+  it('keeps US 10 while rejecting contradictory size and color evidence', async () => {
+    const shoe = 'Nike Air Max 90';
+    const size = {name: 'Size', label: 'US 10'};
+    const turn = async (info: object) => (await run(shoe + ' in red size 10', deps([], [offer({title:shoe, ...info})]))).message.products;
+    expect(await turn({options:[size,{name:'Color',label:'Red'}]})).toHaveLength(1);
+    for (const wrong of [
+      {options:[size,{name:'Color',label:'Blue'}]},
+      {options:[size,{name:'Size',label:'8'}]},
+      {options:[],title:shoe+' size 9'},
+      {options:[],variant_title:'Black / 9'},
+    ]) expect((await turn(wrong))?.length || 0).toBe(0);
+  });
+
+  it('does not repeat the product title as a variant size', async () => {
+    const result = await run(name, deps([], [offer({options:[],variant_title:title})]));
+    expect(result.message.decision?.items[0].size).toBe('Size not provided');
+  });
+
+  it.each(['Compare the first two','Compare both','Is the first one in stock?', 'Check ingredient evidence'])(
+    'never replaces expired numbered references while answering %s', async q => {
+      const dependencies = deps();
+      const brief = deriveBrief(prompt);
+      await runShoppingTurn(q, {...newShoppingTask(),brief},deriveBrief(q,brief),{},dependencies);
+      expect(dependencies.search).not.toHaveBeenCalled();
+      expect(dependencies.discover).not.toHaveBeenCalled();
+    },
+  );
+
+  it('blocks catalog-only paging for an SPF-constrained category', async () => {
+    const result = await run('Find sunscreen SPF 50', deps([internal(title)], []));
+    expect(result.message.recommendation_paging).toBeUndefined();
+  });
+
   it('starts both searches without waiting and tolerates either outage', async () => {
     const first = deps();
     let reject!: (reason: Error) => void;

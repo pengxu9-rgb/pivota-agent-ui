@@ -1,4 +1,4 @@
-import { listedSize, sizeMatch } from './productMatch';
+import { listedSize, productSizeMatch } from './productMatch';
 import { liveDiscoveryResult } from './shopifyDiscovery';
 import { getPdpV2, type GetPdpV2Response, type ProductResponse } from '@/lib/api';
 import { type DecisionProduct, type DecisionReport, type ShoppingBrief, productKey } from './model';
@@ -240,7 +240,7 @@ export function evaluateProduct(product: ProductResponse, result: GetPdpV2Respon
     if (!liveDiscoveryResult(product)) eligibility = 'rejected';
   }
   if (brief.requestedSize) {
-    const match = sizeMatch(brief.requestedSize, size);
+    const match = productSizeMatch(product, brief.requestedSize, string(variant?.title));
     if (match === 'conflict') {
       eligibility = 'rejected';
       tradeoffs.push(`The displayed size differs from the requested ${brief.requestedSize}.`);

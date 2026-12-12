@@ -1,5 +1,5 @@
 import { resolveBuyerMarket } from '@/lib/buyerMarket';
-import { rankCandidates, sizeMatch } from './productMatch';
+import { rankCandidates, productSizeMatch } from './productMatch';
 import { liveDiscoveryResult, searchShopify } from './shopifyDiscovery';
 import { hasShoppingLink, shoppingLinkReply } from './productLink';
 import { sendMessage, getPdpV2, type ProductResponse } from '@/lib/api';
@@ -47,14 +47,14 @@ export async function runShoppingTurn(
     if (selection.clarification) return { message: { id, role: 'assistant', content: selection.clarification }, taskPatch: {} };
     products = selection.products;
   } else {
-    if (decisionRequested && /\b(first|second|these|those|both|pair|shown)\b/i.test(query) && !brief.category) return { message: { id, role: 'assistant', content: 'There are no products in this task yet. Tell me which products to find first.' }, taskPatch: {} };
+    if (decisionRequested && !existing.length && !explicitDiscovery) return { message: { id, role: 'assistant', content: 'There are no products in this task yet. Tell me which products to find first.' }, taskPatch: {} };
     const searchQuery = queryForBrief(brief);
     const market = resolveBuyerMarket(options.metadata?.market);
     const externalQuery = brief.intent || brief.category;
     const [catalog, shopify] = await Promise.allSettled([
       dependencies.search(searchQuery, undefined, { ...options, pagination: { page: 1, limit: 12 } }),
       market === 'US' && externalQuery && !hasShoppingLink(externalQuery)
-        ? dependencies.discover?.(externalQuery, options.signal) : undefined,
+        ? dependencies.discover?.(externalQuery, options.signal, brief.requestedSize) : undefined,
     ]);
     const external = shopify.status === 'fulfilled' && shopify.value ? shopify.value.filter(p => liveDiscoveryResult(p)) : [];
     if (catalog.status === 'rejected' && !external.length) throw catalog.reason;
@@ -91,13 +91,17 @@ export async function runShoppingTurn(
   if (/water[ -]resistan/i.test(query)) decision.items.forEach((item) => item.missing.push('Verified water-resistance duration and test evidence'));
   const eligible = decision.items.filter((item) => item.eligibility !== 'rejected');
   const rankedEligible = [...eligible].sort((a, b) =>
-    Number(sizeMatch(brief.requestedSize, b.size) === 'match') - Number(sizeMatch(brief.requestedSize, a.size) === 'match')
+    Number(productSizeMatch(b.product, brief.requestedSize, b.size) === 'match') - Number(productSizeMatch(a.product, brief.requestedSize, a.size) === 'match')
     || Number(a.eligibility !== 'candidate') - Number(b.eligibility !== 'candidate'));
   const shown = referenceOnly ? decision.items : rankedEligible.slice(0, brief.requestedCount || (decisionRequested ? 2 : 12));
   const excluded = referenceOnly ? 0 : decision.items.length - eligible.length;
   const content = `${decisionRequested ? `Comparing ${shown.length} ${shown.length === 1 ? 'product' : 'products'} from this task.` : `Found ${shown.length} ${shown.length === 1 ? 'candidate' : 'candidates'} to review.`}${excluded ? ` ${excluded} product${excluded === 1 ? ' was' : 's were'} excluded for a known requirement conflict.` : ''}`;
+  // A later, catalog-only page must not bypass the original matching rules.
+  const canPage = !decisionRequested && !brief.namedProduct && !brief.requestedSize &&
+    !/\bspf\s*\d+/i.test(brief.intent) && !products.some(p => p.discoveryOffer) &&
+    !brief.fragranceFree && !brief.requestedCount && searchResult?.page_info?.has_more;
   return {
-    message: { id, role: 'assistant', kind: decisionRequested ? 'comparison' : 'reply', content, products: shown.map((item) => item.product), decision: { ...decision, items: shown, summary: summarizeDecisionItems(shown, brief.fragranceFree) }, recommendation_paging: !decisionRequested && !brief.namedProduct && !brief.requestedSize && !products.some(p => p.discoveryOffer) && !brief.fragranceFree && !brief.requestedCount && searchResult?.page_info?.has_more ? { query: queryForBrief(brief), page: 1, limit: 12, hasMore: true, isLoadingMore: false, noGrowthCount: 0 } : undefined },
+    message: { id, role: 'assistant', kind: decisionRequested ? 'comparison' : 'reply', content, products: shown.map((item) => item.product), decision: { ...decision, items: shown, summary: summarizeDecisionItems(shown, brief.fragranceFree) }, recommendation_paging: canPage ? { query: queryForBrief(brief), page: 1, limit: 12, hasMore: true, isLoadingMore: false, noGrowthCount: 0 } : undefined },
     // Bind ordinal references to the actual displayed order, not an independently
     // re-ranked shortlist. A comparison-only follow-up must keep its own pair.
     taskPatch: { displayedProducts: shown.map((item) => item.product) },

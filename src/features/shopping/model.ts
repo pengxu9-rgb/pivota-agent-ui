@@ -60,12 +60,17 @@ const categoryKey = (value?: string) => value?.replace(/s$/, '');
 // A catalog can know a product without indexing all its sizes. Keep the
 // requested option separately so retrieval can use the intact product name.
 const sizePattern = /\b(?:(?:size\s+)?\d+(?:\.\d+)?\s*(?:fl(?:uid)?\.?\s*oz|oz|ml|milliliters?|liters?|kg|g|grams?|(?:fluid\s+)?ounces?)|(?:US\s+|UK\s+|EU\s+)?size\s+(?:(?:US|UK|EU)\s+)?(?:\d{1,3}(?:\.\d+)?|XX?S|S|M|L|X{1,3}L|small|medium|large))\b/i;
+const exactSizePattern = new RegExp('^' + sizePattern.source + '$', 'i');
+export function isRequestedSize(value: string): boolean {
+  return typeof value === 'string' && value.length <= 64 && !/\p{C}/u.test(value) && exactSizePattern.test(value);
+}
+
 const nonDiscoveryStart = /^(?:what|why|how|where|who|can|could|should|would|do|does|is|are|explain|tell me|help me|diagnose|prescribe|treat|write|draft|email|send|translate|calculate|book|cancel|play|code|check|change|keep|remove|drop|ignore|clear|start over|forget|compare|which|show details|yes|no|thanks?|hello|hi)\b/i;
 
 function productClause(query: string): string {
   // Split on instructions, never on the punctuation in e.l.f., Dr.Jart+,
   // Supergoop! or 1.7 fl oz. A title can be entered without an imperative.
-  const clauses = query.trim().split(/(?:[;?\n]|\b(?:compare|which|versus)\b|[.!]\s+(?=(?:find|show|suggest|recommend|search|look|i want|i need|please|check|keep|remove|drop|do not|don't|only)\b))/i);
+  const clauses = query.trim().split(/(?:[;?\n]|\b(?:compare|which|versus)\b|(?<!\bDr|\bMr|\bSt|\bfl|\b\p{L})\.\s+|!\s+(?=(?:find|show|suggest|recommend|search|look|i|my|please|check|keep|remove|drop|do not|don't|only|email|send)\b))/iu);
   const first = clauses[0].trim();
   const clause = resetTaskPattern.test(first) ? clauses.find(part => discoveryPrefix.test(part.trim()))?.trim() || '' : first;
   if (!discoveryPrefix.test(clause) && (nonDiscoveryStart.test(clause) || isDecisionQuery(clause))) return '';
@@ -81,9 +86,12 @@ function namedProduct(goal: string): boolean {
     const specific = identity.replace(categoryPattern, '')
       .replace(/\b(?:mineral|daily|facial|face|body|tinted|waterproof|dry|oily|skin|sensitive|wireless|running|pink|red|blue|black|white)\b/gi, '').trim();
     if (!specific) return false;
-    if (specific.split(/\s+/).length >= 2) return true;
+    // A single distinctive modifier can be a brand even when typed in
+    // lowercase ("sony headphones"). Generic category filters stay broad.
+    return !/^(?:cheap|affordable|budget|comfortable|sport|water resistant|over[ -]ear|noise[ -]cancel(?:l)?ing|lightweight|gentle|hydrating|clear|gel|cream|best|good|new|a|the)$/i.test(specific);
   }
   return /^["“].+["”]$/u.test(title)
+    || /\b[\p{L}\d-]+\s+(?:pro|max|ultra|plus|mini|lite)$/iu.test(identity)
     || /[a-z][A-Z]|\p{L}[.!+]\p{L}|\p{L}[!+]\s/u.test(identity)
     || (/\d/.test(identity) && /\p{L}/u.test(identity))
     || (identity.match(/(?:^|\s)\p{Lu}\p{L}+/gu)?.length ?? 0) >= 2
@@ -96,7 +104,7 @@ function parseDiscovery(query: string): { goal?: string; requestedSize?: string 
   if (!clause) return {};
   // Cellular generations in product titles must remain part of the model.
   const size = clause.match(sizePattern)?.[0];
-  const requestedSize = size === '5G' || size === '4G' ? undefined : size;
+  const requestedSize = size && isRequestedSize(size) && size !== '5G' && size !== '4G' ? size : undefined;
   const name = requestedSize ? clause.replace(sizePattern, '').replace(/\(\s*\)/, '') : clause;
   const goal = name.replace(removeSizePattern, '').replace(removeBudgetPattern, '').replace(removeFragrancePattern, '')
     .replace(budgetPattern, '').replace(fragrancePattern, '')
