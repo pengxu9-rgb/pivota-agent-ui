@@ -40,6 +40,7 @@ import {
   SKIN_PHOTO_ACCEPTED_TYPES,
 } from '@/lib/photoAnalysis';
 import { cn } from '@/lib/utils';
+import { sampleLink, showAgenPazTrial, trialPath } from '@/lib/agenpazTrial/display';
 import { toast } from 'sonner';
 import { DecisionComparison } from '@/components/chat/DecisionComparison';
 import { deriveBrief, queryForBrief, contextualSuggestions, productKey, type ShoppingBrief } from '@/features/shopping/model';
@@ -171,11 +172,15 @@ function AuroraEmbedCartHost() {
 }
 
 export default function HomePage() {
-  const isEmbed = useMemo(() => isAuroraEmbedMode(), []);
+  const isEmbed = useMemo(() => !showAgenPazTrial() && isAuroraEmbedMode(), []);
   return isEmbed ? <AuroraEmbedCartHost /> : <HomePageApp />;
 }
 
 function HomePageApp() {
+  const trial = showAgenPazTrial();
+  const router = useRouter();
+  // The local simulator must never persist an input in the shopping task or dispatch it to chat.
+  const [trialInput, setTrialInput] = useState('');
   const [sidebarOpen, setSidebarOpen] = useState(false); // Mobile: closed by default
   const [hotDeals, setHotDeals] = useState<ProductResponse[]>([]);
   const [hotDealsStatus, setHotDealsStatus] = useState<'loading' | 'ready' | 'empty' | 'error'>('loading');
@@ -186,16 +191,16 @@ function HomePageApp() {
 
   const { messages, conversations, resetForGuest, tasks, draftTask, currentConversationId, beginRequest, completeRequest, updateTask, updateMessageForConversation, toggleSaved } = useChatStore();
   const task = (currentConversationId && tasks[currentConversationId]) || draftTask;
-  const input = task.draft;
-  const setInput = (draft: string) => updateTask({ draft });
+  const input = trial ? trialInput : task.draft;
+  const setInput = (draft: string) => trial ? setTrialInput(draft) : updateTask({ draft });
   const { items, open } = useCartStore();
   const { user } = useAuthStore();
   const { ownerEmail, setOwnerEmail } = useChatStore();
 
   const itemCount = items.reduce((acc, item) => acc + item.quantity, 0);
   const hasUserMessages = messages.some((msg) => msg.role === 'user');
-  const photoUploadEnabled = isShoppingSkinPhotoUploadBetaEnabled();
-  const composerBusy = task.request?.status === 'pending';
+  const photoUploadEnabled = !trial && isShoppingSkinPhotoUploadBetaEnabled();
+  const composerBusy = !trial && task.request?.status === 'pending';
   const suggestions = contextualSuggestions(task.brief, task.displayedProducts.length > 0);
   const queryChips = [
     ...(task.brief.category ? [{ key: 'category', label: task.brief.category }] : []),
@@ -207,6 +212,7 @@ function HomePageApp() {
   const todayStamp = useMemo(() => formatDayStamp(new Date()), []);
 
   useEffect(() => {
+    if (trial) return;
     let cancelled = false;
     const userId = user?.id || null;
     const localRecentViews = mergeDiscoveryRecentViews({
@@ -243,11 +249,11 @@ function HomePageApp() {
     return () => {
       cancelled = true;
     };
-  }, [user?.id]);
+  }, [trial, user?.id]);
 
   // Load "Today's edit" picks — previously labeled Hot Deals.
   useEffect(() => {
-    if (!recentViewsReady) return;
+    if (trial || !recentViewsReady) return;
     const loadHotDeals = async () => {
       setHotDealsStatus('loading');
       try {
@@ -271,7 +277,7 @@ function HomePageApp() {
       }
     };
     void loadHotDeals();
-  }, [recentViews, recentViewsReady, user?.id]);
+  }, [trial, recentViews, recentViewsReady, user?.id]);
 
   const scrollToBottom = () => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -283,6 +289,7 @@ function HomePageApp() {
 
   // For guests, do not show previous user's conversations
   useEffect(() => {
+    if (trial) return;
     const userEmail = user?.email || null;
     if (ownerEmail && ownerEmail !== userEmail) {
       resetForGuest();
@@ -292,10 +299,15 @@ function HomePageApp() {
     if (!ownerEmail) {
       setOwnerEmail(userEmail);
     }
-  }, [user, ownerEmail, resetForGuest, setOwnerEmail, conversations.length]);
+  }, [trial, user, ownerEmail, resetForGuest, setOwnerEmail, conversations.length]);
 
   const handleSend = async (override?: string, editedBrief?: ShoppingBrief) => {
     const query = (override ?? input).trim();
+    if (trial) {
+      if (query === sampleLink) router.push(trialPath + '#sample');
+      else toast.error('Only the sample product link works in this local trial.');
+      return;
+    }
     const current = useChatStore.getState();
     if (!query || composerBusy || (current.currentConversationId && current.tasks[current.currentConversationId]?.request?.status === 'pending')) return;
     const brief = editedBrief || deriveBrief(query, task.brief);
@@ -519,26 +531,26 @@ function HomePageApp() {
     <div className="flex h-screen w-full bg-white text-foreground overflow-x-hidden">
       {/* Mobile drawer (existing ChatSidebar) — also fills the desktop
           left rail for now; an editorial sidebar restyle is a follow-up. */}
-      <ChatSidebar isOpen={sidebarOpen} onClose={() => setSidebarOpen(false)} />
+      {!trial && <ChatSidebar isOpen={sidebarOpen} onClose={() => setSidebarOpen(false)} />}
 
       <main className="flex flex-1 min-w-0 flex-col">
         {/* Brand header — 54px */}
         <header className="relative flex h-[54px] flex-shrink-0 items-center justify-between border-b border-border bg-white px-3">
           <div className="flex min-w-0 items-center gap-2">
-            <button
+            {trial ? <span className="text-xs font-medium text-cd-primary">Local trial</span> : <button
               type="button"
               aria-label="Open menu"
               onClick={() => setSidebarOpen(true)}
               className="lg:hidden flex h-9 w-9 items-center justify-center rounded-full text-foreground transition-opacity active:opacity-60"
             >
               <Menu size={20} strokeWidth={1.6} />
-            </button>
+            </button>}
           </div>
           {/* Wordmark — centered, visible on all breakpoints */}
           <Link href="/" className="absolute left-1/2 -translate-x-1/2 flex items-center" aria-label="Pivota home">
             <span className="pv-wordmark pv-wordmark--sm">Pivota</span>
           </Link>
-          <div className="flex items-center gap-1">
+          {trial ? <Link href={trialPath} className="text-xs font-medium text-cd-primary">AgenPaz ↗</Link> : <div className="flex items-center gap-1">
             {!user ? (
               <Link href="/login" className="hidden sm:block px-3 py-1.5 text-[13px] font-medium text-[#534AB7]">
                 Sign in
@@ -560,11 +572,11 @@ function HomePageApp() {
                 </span>
               ) : null}
             </button>
-          </div>
+          </div>}
         </header>
 
         {/* Query chips — derived from the latest user input */}
-        {queryChips.length > 0 ? (
+        {!trial && queryChips.length > 0 ? (
           <div className="flex-shrink-0 border-b border-border bg-white">
             <div className="-mx-1 flex gap-1.5 overflow-x-auto px-3 py-2">
               {queryChips.map(({ key, label }) => (
@@ -583,14 +595,26 @@ function HomePageApp() {
           </div>
         ) : null}
 
-        {task.savedProducts.length ? <div className="border-b border-border px-4 py-2 text-xs"><details><summary className="cursor-pointer font-medium">Saved in this task ({task.savedProducts.length})</summary><ul className="mt-2 space-y-2">{task.savedProducts.map((product) => <li key={productKey(product)}><Link href={buildProductHrefForProduct(product)} className="text-[#534AB7] underline">{product.title}</Link><button type="button" onClick={() => toggleSaved(product)} className="ml-3" aria-label={`Remove ${product.title} from saved`}>Remove</button></li>)}</ul></details></div> : null}
-        {task.request && ['error', 'interrupted'].includes(task.request.status) ? <div className="px-4 py-2"><button type="button" onClick={() => void handleSend(task.request?.query)} className="text-sm text-[#534AB7] underline">Retry last request</button></div> : null}
+        {!trial && task.savedProducts.length ? <div className="border-b border-border px-4 py-2 text-xs"><details><summary className="cursor-pointer font-medium">Saved in this task ({task.savedProducts.length})</summary><ul className="mt-2 space-y-2">{task.savedProducts.map((product) => <li key={productKey(product)}><Link href={buildProductHrefForProduct(product)} className="text-[#534AB7] underline">{product.title}</Link><button type="button" onClick={() => toggleSaved(product)} className="ml-3" aria-label={`Remove ${product.title} from saved`}>Remove</button></li>)}</ul></details></div> : null}
+        {!trial && task.request && ['error', 'interrupted'].includes(task.request.status) ? <div className="px-4 py-2"><button type="button" onClick={() => void handleSend(task.request?.query)} className="text-sm text-[#534AB7] underline">Retry last request</button></div> : null}
 
         {/* Scrollable body — greeting + today's edit on empty state,
             conversation thread once the user has spoken. */}
         <div className="flex-1 overflow-y-auto">
           <div className="mx-auto w-full max-w-[720px] px-4 py-6 lg:px-8 lg:py-10">
-            {!hasUserMessages ? (
+            {trial ? (
+              <section className="mt-6 rounded-3xl border border-hairline bg-paper p-6 font-editorial-sans sm:mt-12 sm:p-10">
+                <p className="pv-label">Shopping Agent · US simulation</p>
+                <h1 className="pv-headline mt-5">From product link to checkout</h1>
+                <p className="mt-3 max-w-md text-[15px] leading-relaxed text-ink-muted">
+                  Try AgenPaz with a sample product. See a confirmed order or test what happens
+                  when payment is reported without an order. No real purchase or charge occurs.
+                </p>
+                <Link href={trialPath} className="mt-6 inline-flex items-center rounded-full bg-ink px-5 py-3 text-sm font-medium text-paper">
+                  Open AgenPaz trial
+                </Link>
+              </section>
+            ) : !hasUserMessages ? (
               <EditorialGreeting
                 greetingName={greetingName}
                 todayStamp={todayStamp}
@@ -617,7 +641,11 @@ function HomePageApp() {
           <div className="mx-auto w-full max-w-[720px] px-4 pb-4 pt-2 lg:px-8">
             {/* Chip rail above composer */}
             <div className="-mx-2 mb-2 flex gap-1.5 overflow-x-auto px-2 pb-1">
-              {suggestions.map((prompt) => (
+              {trial ? (
+                <button type="button" onClick={() => setTrialInput(sampleLink)} className="rounded-full bg-cd-primary-50 px-4 py-2 text-xs font-medium text-cd-primary-800">
+                  Use sample link
+                </button>
+              ) : suggestions.map((prompt) => (
                 <button
                   key={prompt}
                   type="button"
@@ -662,7 +690,7 @@ function HomePageApp() {
                   }
                 }}
                 aria-label="Shopping request"
-                placeholder="Tell Pivota what you're looking for…"
+                placeholder={trial ? 'Paste the sample product link…' : "Tell Pivota what you're looking for…"}
                 className="flex-1 bg-transparent py-1.5 text-[14px] text-foreground outline-none placeholder:text-muted-foreground"
                 disabled={composerBusy}
               />
