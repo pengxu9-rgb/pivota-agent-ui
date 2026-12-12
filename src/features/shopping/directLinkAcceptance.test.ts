@@ -29,7 +29,9 @@ describe('US Shopping Agent entry routing', () => {
 
 describe('private and ambiguous input', () => {
   it.each([
-    url + '&variant=1122', url + '#t=private', url + '&redirect=https://other.example',
+    new URL(url).pathname + new URL(url).search, url.replace('https://supergoop.com', 'supergoop.com:443'),
+    url + '&gclid=https://example.com/products/red?variant=1123', url + '&utm_source=campaign,' + url,
+    url + '&utm_campaign=https%3A%2F%2Fstore.example', url + '&variant=1122', url + '#t=private', url + '&redirect=https://other.example',
     url + ' and ' + url, url.replace('https:', 'http:'), url.replace('https://', ''),
     url.replace('https://', 'https://user:private@'), url.replace('/products/', '/checkouts/'),
     'https://pay.pivota.cc/agenpas/p/pp_secret#t=private', 'www.shop.example/p/123',

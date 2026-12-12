@@ -1,4 +1,4 @@
-import { hasShoppingLink } from '@/features/shopping/productLink'
+import { hasShoppingLink, shoppingHistoryText } from '@/features/shopping/productLink'
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
 import type { ProductResponse } from '@/lib/api'
@@ -71,7 +71,6 @@ interface ChatStore {
 
 // Drafts remain editable in the active task. Never serialize a pasted link
 // (including checkout fragments) or include it in a later model request.
-const historyText = (text: string) => hasShoppingLink(text) ? 'Shared a link' : text
 const withoutLinkDraft = (task: ShoppingTask) => hasShoppingLink(task.draft) ? { ...task, draft: '' } : task
 const withoutLinkDrafts = (tasks: Record<string, ShoppingTask>) =>
   Object.fromEntries(Object.entries(tasks).map(([id, task]) => [id, withoutLinkDraft(task)]))
@@ -161,7 +160,7 @@ function restoreMessages(value: unknown): Message[] {
     return [{
       id: message.id,
       role: message.role,
-      content: message.role === 'user' ? historyText(message.content) : message.content,
+      content: shoppingHistoryText(message.content, message.role),
       timestamp: date(message.timestamp),
       ...(Array.isArray(message.products) ? { products: products(message.products) } : {}),
       ...(decision ? { decision } : {}),
@@ -209,7 +208,7 @@ function restoreTask(value: unknown, messages: Message[] = []): ShoppingTask {
     savedProducts: products(raw.savedProducts),
     ...(validRequest ? { request: {
       id: request.id as string,
-      query: historyText(request.query as string),
+      query: shoppingHistoryText(request.query as string),
       status: request.status as NonNullable<ShoppingTask['request']>['status'],
     } } : {}),
   }
@@ -227,7 +226,7 @@ export function migrateChatState(input: unknown) {
     const query = messages.find((message) => message.role === 'user')?.content || ''
     return [{
       id: conversation.id,
-      title: typeof conversation.title === 'string' ? historyText(conversation.title) : titleFor(query),
+      title: typeof conversation.title === 'string' ? shoppingHistoryText(conversation.title) : titleFor(query),
       lastMessage: messages[messages.length - 1]?.content.slice(0, 50) || '',
       timestamp: date(conversation.timestamp),
       messages,
@@ -280,7 +279,7 @@ export const useChatStore = create<ChatStore>()(persist((set, get) => ({
   ...emptyChat(),
 
   addMessage: (message) => {
-    if (message.role === 'user') message = { ...message, content: historyText(message.content) }
+    message = { ...message, content: shoppingHistoryText(message.content, message.role) }
     if (message.role === 'user' && !get().currentConversationId) get().createConversation(message.content)
     const newMessage = { ...message, timestamp: new Date() }
     set((state) => {
@@ -325,7 +324,7 @@ export const useChatStore = create<ChatStore>()(persist((set, get) => ({
   }),
 
   createConversation: (firstMessage) => set((state) => {
-    firstMessage = historyText(firstMessage)
+    firstMessage = shoppingHistoryText(firstMessage)
     const id = uid()
     const messages = greeting()
     const conversation: Conversation = {
@@ -355,7 +354,7 @@ export const useChatStore = create<ChatStore>()(persist((set, get) => ({
 
   beginRequest: (query, brief) => {
     if (hasShoppingLink(query)) {
-      query = historyText(query)
+      query = shoppingHistoryText(query)
       brief = { intent: '' }
     }
     const requestId = uid()

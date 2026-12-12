@@ -60,7 +60,7 @@ async function openHome() {
       return editing && this === active && key === 'draft' && value === editing ? '' : value;
     });
     for (const text of [snapshot, JSON.stringify(localStorage), JSON.stringify(sessionStorage), JSON.stringify(writes.mock.calls)]) {
-      expect(text).not.toMatch(/https?:\/\/(?:supergoop\.com|pay\.pivota\.cc)|utm_source|do-not-send|pp_aaaaaaaaaaaaaaaaaaaaaaaa/i);
+      expect(text).not.toMatch(/https?:\/\/(?:supergoop\.com|pay\.pivota\.cc)|utm_source|do-not-send|v1\.private|pp_aaaaaaaaaaaaaaaaaaaaaaaa/i);
     }
     expect(sendMessage).not.toHaveBeenCalled();
     expect(getShoppingDiscoveryFeed).not.toHaveBeenCalled();
@@ -87,15 +87,23 @@ it('keeps a pasted product link ephemeral and answers for the selected variant w
   isolated();
 });
 
-it('keeps buyer links and fragments out of the saved draft, chat history, navigation and discovery', async () => {
+it.each([
+  signed, new URL(signed).hash, signed.slice(signed.indexOf('/agenpas/')),
+  signed.replace('https://pay.pivota.cc', 'pay.pivota.cc:443'), '%23t%3Ddo-not-send',
+  'v1.private.' + 'x'.repeat(43), 't=v1.private.' + 'x'.repeat(43),
+])('keeps buyer links and fragments out of history, navigation and discovery (%#)', async link => {
   const isolated = await openHome();
-  paste(signed);
-  isolated(signed);
+  paste(link);
+  isolated(link);
   fireEvent.keyDown(input(), { key: 'Enter' });
   await waitFor(() => expect(screen.getByRole('main')).toHaveTextContent(/private checkout link/i));
   expect(input()).toHaveValue('');
   expect(document.body.textContent).not.toContain('do-not-send');
   isolated();
+  enter('Find a carry-on bag');
+  send();
+  await waitFor(() => expect(sendMessage).toHaveBeenCalledOnce());
+  expect(JSON.stringify(vi.mocked(sendMessage).mock.calls)).not.toMatch(/do-not-send|pay\.pivota\.cc|v1\.private|pp_aaaaaaaaaaaaaaaaaaaaaaaa/);
 });
 
 it('clears the old catalog selection and permits a fresh ordinary query after a direct link', async () => {

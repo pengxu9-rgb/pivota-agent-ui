@@ -1,9 +1,18 @@
 // Identify links before intent extraction. This is a local disclosure only. It
 // must never resolve an untrusted host, navigate, or infer purchase eligibility.
-const linkStart = /https?:\/\/|\bwww\.|\b[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,}(?=[/?#])/i;
+const linkStart = /https?:\/\/|\bwww\.|\b[a-z0-9-]{1,63}\.[a-z]{2,63}(?=(?::\d+)?[/?#])|\/products\/|[?&#]variant=/i;
+// A buyer can copy just the path or fragment from a card. Keep these out of
+// draft storage and future conversation context even without an origin.
+const privateLink = /(?:^|[\/\s])agenpa[sz]\/p\/|\/checkouts?\b|(?:[?#&]|%23|%3f|%26)(?:t|token|signature|secret|session)(?:=|%3d)|\bv1\.[a-z0-9_-]+\.[a-z0-9_-]{43}(?![a-z0-9_-])/i;
 
 export function hasShoppingLink(input: string): boolean {
-  return linkStart.test(input);
+  return linkStart.test(input) || privateLink.test(input);
+}
+
+export function shoppingHistoryText(input: string, role = 'user'): string {
+  // Keep ordinary assistant citations, but redact private echoes in old history.
+  if (privateLink.test(input)) return 'Private link hidden';
+  return role === 'user' && hasShoppingLink(input) ? 'Shared a link' : input;
 }
 
 function publicVariant(input: string): string | undefined {
@@ -17,6 +26,7 @@ function publicVariant(input: string): string | undefined {
   if (!/^https:\/\/[a-z0-9.-]+\.[a-z]{2,}\/products\/[a-z0-9_-]+\/?\?[^#\\]+$/i.test(candidate)) return;
   try {
     const params = new URL(candidate).searchParams;
+    if (Array.from(params.values()).some(value => !/^[a-z0-9 _.-]*$/i.test(value))) return;
     if (Array.from(params.keys()).some(key => !/^(variant|utm_[a-z_]+|gclid|fbclid)$/.test(key))) return;
     const variants = params.getAll('variant');
     if (variants.length === 1 && /^[1-9]\d{0,19}$/.test(variants[0])) return variants[0];
@@ -26,7 +36,7 @@ function publicVariant(input: string): string | undefined {
 }
 
 export function shoppingLinkReply(input: string): string {
-  if (/\/agenpas\/p\/|\/checkouts?\b|[?#&](?:t|token|signature|secret|session)=/i.test(input)) {
+  if (privateLink.test(input)) {
     return 'This may be a private checkout link. Open it from the original message. No new order was started.';
   }
   const variant = publicVariant(input);

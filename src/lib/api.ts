@@ -1,5 +1,6 @@
 // Centralized API helpers for calling the Pivota Agent Gateway and Accounts API
 // All UI components should import functions from here instead of using fetch directly.
+import { hasShoppingLink, shoppingHistoryText } from '@/features/shopping/productLink'
 import { unstable_cache } from 'next/cache'
 import { hasReadOnlyPdpSignal, matchesPdpRequestIdentity, stampPdpResponseCommerce } from '@/features/pdp/utils/commerceAvailability'
 import { canonicalEvidenceRef, isCanonicalEvidenceRequest, type CanonicalEvidenceRef } from '@/lib/canonicalEvidenceRef'
@@ -1326,7 +1327,7 @@ function normalizeRecentQueries(input: unknown, limit = MAX_RECENT_QUERIES): str
   if (!Array.isArray(input)) return [];
   return input
     .map((v) => (typeof v === 'string' ? v.trim() : ''))
-    .filter(Boolean)
+    .filter(query => query && !hasShoppingLink(query))
     .slice(0, limit);
 }
 
@@ -1338,7 +1339,7 @@ function normalizeConversationContextMessages(
   return input
     .map((message) => {
       const role = String(message?.role || '').trim().toLowerCase();
-      const content = String(message?.content || '').trim();
+      const content = shoppingHistoryText(String(message?.content || '').trim(), role);
       if (!role || !content) return null;
       return {
         ...(message?.id != null ? { id: String(message.id) } : {}),
@@ -1387,7 +1388,7 @@ function writeRecentQueries(queries: string[], userId?: string | null) {
 
 function rememberRecentQuery(query: string, userId?: string | null) {
   const q = String(query || '').trim();
-  if (!q) return;
+  if (!q || hasShoppingLink(q)) return;
   const existing = readRecentQueries(userId);
   const next = [q, ...existing.filter((x) => x !== q)].slice(
     0,
