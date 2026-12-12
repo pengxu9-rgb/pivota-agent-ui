@@ -1,0 +1,166 @@
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import HomePage from './page';
+import { getPdpV2, getShoppingDiscoveryFeed, sendMessage } from '@/lib/api';
+import { useChatStore } from '@/store/chatStore';
+
+const push = vi.fn();
+vi.mock('next/navigation', () => ({
+  useRouter: () => ({ push }),
+  usePathname: () => window.location.pathname,
+  useSearchParams: () => new URLSearchParams(window.location.search),
+}));
+vi.mock('@/lib/api', async (original) => ({
+  ...await original<typeof import('@/lib/api')>(),
+  sendMessage: vi.fn(), getPdpV2: vi.fn(), getShoppingDiscoveryFeed: vi.fn(),
+}));
+
+const variant = '41610270802018';
+const product = 'https://supergoop.com/products/unseen-sunscreen-spf-50?variant=' + variant + '&utm_source=ignore';
+const signed = 'https://pay.pivota.cc/agenpas/p/pp_aaaaaaaaaaaaaaaaaaaaaaaa#t=do-not-send';
+const input = () => screen.getByRole('textbox', { name: 'Shopping request' });
+const send = () => fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+const enter = (value: string) => fireEvent.change(input(), { target: { value } });
+const paste = (text: string) => {
+  // jsdom dispatches paste events without applying their default input edit.
+  if (fireEvent.paste(input(), { clipboardData: { getData: () => text } })) enter(text);
+};
+
+beforeEach(() => {
+  window.localStorage.clear();
+  window.sessionStorage.clear();
+  useChatStore.getState().resetForGuest();
+  HTMLElement.prototype.scrollIntoView = vi.fn();
+  vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('Unexpected outbound request')));
+  const empty = { products: [], metadata: {}, page_info: { page: 1, page_size: 10, has_more: false } };
+  vi.mocked(getShoppingDiscoveryFeed).mockResolvedValue(empty);
+  vi.mocked(sendMessage).mockResolvedValue({ ...empty, reply: 'Ordinary search result', strict_empty: false });
+});
+
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+  vi.clearAllMocks();
+});
+
+// Check intermediate persistence writes as well as the final state. Removing a URL
+// after saving the draft would still expose it to history and other browser tabs.
+async function openHome() {
+  const writes = vi.spyOn(Storage.prototype, 'setItem');
+  render(<HomePage />);
+  await waitFor(() => expect(getShoppingDiscoveryFeed).toHaveBeenCalled());
+  vi.mocked(getShoppingDiscoveryFeed).mockClear();
+  return (editing?: string) => {
+    const current = useChatStore.getState();
+    const id = current.currentConversationId;
+    const active = id ? current.tasks[id] : current.draftTask;
+    // Only the currently edited input may contain its original text.
+    const snapshot = JSON.stringify(current, function (key, value) {
+      return editing && this === active && key === 'draft' && value === editing ? '' : value;
+    });
+    for (const text of [snapshot, JSON.stringify(localStorage), JSON.stringify(sessionStorage), JSON.stringify(writes.mock.calls)]) {
+      expect(text).not.toMatch(/https?:\/\/(?:supergoop\.com|pay\.pivota\.cc)|utm_source|do-not-send|pp_aaaaaaaaaaaaaaaaaaaaaaaa/i);
+    }
+    expect(sendMessage).not.toHaveBeenCalled();
+    expect(getShoppingDiscoveryFeed).not.toHaveBeenCalled();
+    expect(getPdpV2).not.toHaveBeenCalled();
+    expect(fetch).not.toHaveBeenCalled();
+    expect(push).not.toHaveBeenCalled();
+  };
+}
+
+it('keeps a pasted product link ephemeral and answers for the selected variant without alternatives', async () => {
+  const isolated = await openHome();
+  paste(product);
+  isolated(product);
+  send();
+  await waitFor(() => expect(screen.getByRole('main')).toHaveTextContent(variant));
+  expect(input()).toHaveValue('');
+  const answer = useChatStore.getState().messages.at(-1);
+  expect(answer?.role).toBe('assistant');
+  expect(answer?.content).toContain(variant);
+  expect(answer?.content).toMatch(/no order was started/i);
+  expect(answer?.products ?? []).toEqual([]);
+  expect(answer?.decision).toBeUndefined();
+  expect(answer?.recommendation_paging).toBeUndefined();
+  isolated();
+});
+
+it('keeps buyer links and fragments out of the saved draft, chat history, navigation and discovery', async () => {
+  const isolated = await openHome();
+  paste(signed);
+  isolated(signed);
+  fireEvent.keyDown(input(), { key: 'Enter' });
+  await waitFor(() => expect(screen.getByRole('main')).toHaveTextContent(/private checkout link/i));
+  expect(input()).toHaveValue('');
+  expect(document.body.textContent).not.toContain('do-not-send');
+  isolated();
+});
+
+it('clears the old catalog selection and permits a fresh ordinary query after a direct link', async () => {
+  const store = useChatStore.getState();
+  store.addMessage({ id: 'search', role: 'user', content: 'Find an inexpensive moisturizer' });
+  store.addMessage({ id: 'answer', role: 'assistant', content: 'Previous result', products: [{
+    merchant_id: 'prior', product_id: 'prior', title: 'Prior moisturizer', description: '',
+    price: 11, currency: 'USD', in_stock: true,
+  }] });
+  const currentTask = () => {
+    const state = useChatStore.getState();
+    return state.tasks[state.currentConversationId!];
+  };
+  expect(currentTask().displayedProducts).toHaveLength(1);
+  const isolated = await openHome();
+  paste(product);
+  isolated(product);
+  send();
+  await waitFor(() => expect(currentTask().displayedProducts).toEqual([]));
+  isolated();
+  enter('Find headphones');
+  send();
+  await waitFor(() => expect(useChatStore.getState().messages.at(-1)?.content).toBe('Ordinary search result'));
+  expect(sendMessage).toHaveBeenCalledTimes(1);
+  expect(vi.mocked(sendMessage).mock.calls[0][0]).toMatch(/headphones/i);
+  expect(JSON.stringify(vi.mocked(sendMessage).mock.calls)).not.toMatch(/utm_source|https:\/\/supergoop\.com/);
+});
+
+it('never carries the previous conversation’s private link into another shopping request', async () => {
+  const store = useChatStore.getState();
+  store.createConversation('First task');
+  const first = useChatStore.getState().currentConversationId!;
+  store.updateTask({ draft: 'Find a carry-on bag' });
+  store.createConversation('Second task');
+  const isolated = await openHome();
+  paste(signed);
+  isolated(signed);
+  act(() => store.switchConversation(first));
+  expect(input()).toHaveValue('Find a carry-on bag');
+  isolated();
+  send();
+  await waitFor(() => expect(sendMessage).toHaveBeenCalledTimes(1));
+  expect(JSON.stringify(vi.mocked(sendMessage).mock.calls)).not.toMatch(/do-not-send|pay\.pivota\.cc|#t=/);
+});
+
+it('drops an unsent private link on guest reset, including existing conversations', async () => {
+  const store = useChatStore.getState();
+  store.createConversation('Original task');
+  const isolated = await openHome();
+  paste(signed);
+  isolated(signed);
+  act(() => store.resetForGuest());
+  expect(input()).toHaveValue('');
+  expect(useChatStore.getState().conversations).toEqual([]);
+  isolated();
+});
+
+it('keeps ordinary drafts persistent before and after a conversation starts', async () => {
+  const isolated = await openHome();
+  const persisted = () => JSON.parse(localStorage.getItem('pivota-chat-storage')!).state;
+  enter('Find sunglasses');
+  expect(persisted().draftTask.draft).toBe('Find sunglasses');
+  act(() => useChatStore.getState().createConversation('Sunglasses'));
+  const id = useChatStore.getState().currentConversationId!;
+  enter('Find blue sunglasses');
+  expect(persisted().tasks[id].draft).toBe('Find blue sunglasses');
+  isolated();
+});
