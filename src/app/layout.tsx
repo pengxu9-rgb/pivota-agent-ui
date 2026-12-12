@@ -1,4 +1,5 @@
 import { Suspense } from "react";
+import { showAgenPazTrial } from "@/lib/agenpazTrial/display";
 import type { Metadata } from "next";
 import localFont from "next/font/local";
 import "./globals.css";
@@ -85,6 +86,7 @@ export default function RootLayout({
         <link rel="icon" type="image/png" sizes="16x16" href="/pivota-brand/icons/favicon-16.png" />
         <link rel="apple-touch-icon" href="/pivota-brand/icons/apple-touch-icon.png" />
         <link rel="manifest" href="/manifest.json" />
+        {!showAgenPazTrial() && <>
         <link rel="dns-prefetch" href="https://js.stripe.com" />
         <link rel="preconnect" href="https://js.stripe.com" crossOrigin="" />
         <link rel="dns-prefetch" href="https://m.stripe.network" />
@@ -93,6 +95,7 @@ export default function RootLayout({
         <link rel="preconnect" href="https://r.stripe.com" crossOrigin="" />
         <link rel="dns-prefetch" href="https://api.stripe.com" />
         <link rel="preconnect" href="https://api.stripe.com" crossOrigin="" />
+        </>}
       </head>
       <body className="antialiased font-sans">
         <ThemeProvider defaultTheme="light" storageKey="pivota-ui-theme">
