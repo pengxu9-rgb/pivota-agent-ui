@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { deriveBrief, newShoppingTask } from './model';
 import { runShoppingTurn } from './runShoppingTurn';
 
-const url = 'https://supergoop.com/products/unseen-sunscreen-spf-50?variant=41610270802018';
+const url = 'https://store.example/products/daily-sunscreen-spf-50?variant=12345678901234';
 const dependencies = () => ({
   search: vi.fn().mockResolvedValue({ products: [], reply: 'No candidates' }),
   readPdp: vi.fn(),
@@ -29,7 +29,7 @@ describe('US Shopping Agent entry routing', () => {
 
 describe('private and ambiguous input', () => {
   it.each([
-    new URL(url).pathname + new URL(url).search, url.replace('https://supergoop.com', 'supergoop.com:443'),
+    new URL(url).pathname + new URL(url).search, url.replace('https://store.example', 'store.example:443'),
     url + '&gclid=https://example.com/products/red?variant=1123', url + '&utm_source=campaign,' + url,
     url + '&utm_campaign=https%3A%2F%2Fstore.example', url + '&variant=1122', url + '#t=private', url + '&redirect=https://other.example',
     url + ' and ' + url, url.replace('https:', 'http:'), url.replace('https://', ''),
@@ -43,7 +43,7 @@ describe('private and ambiguous input', () => {
     const { message, taskPatch } = await runShoppingTurn(input, newShoppingTask(), brief, {}, deps);
     expect(deps.search).not.toHaveBeenCalled();
     expect(deps.readPdp).not.toHaveBeenCalled();
-    expect(message.content).not.toMatch(/41610270802018|pp_secret|private@|https?:\/\//);
+    expect(message.content).not.toMatch(/12345678901234|pp_secret|private@|https?:\/\//);
     expect(message.content).toMatch(/No (new )?order was started/);
     expect(taskPatch.displayedProducts).toEqual([]);
     expect(taskPatch.savedProducts).toBeUndefined();
@@ -52,7 +52,7 @@ describe('private and ambiguous input', () => {
     const deps = dependencies();
     const input = 'Can I use AgenPaz for (' + url + '&utm_source=campaign).';
     const { message } = await runShoppingTurn(input, newShoppingTask(), deriveBrief(input), {}, deps);
-    expect(message.content).toContain('41610270802018');
+    expect(message.content).toContain('12345678901234');
     expect(message.content).not.toContain('campaign');
     expect(deps.search).not.toHaveBeenCalled();
   });

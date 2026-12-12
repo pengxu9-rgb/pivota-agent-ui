@@ -15,8 +15,8 @@ vi.mock('@/lib/api', async (original) => ({
   sendMessage: vi.fn(), getPdpV2: vi.fn(), getShoppingDiscoveryFeed: vi.fn(),
 }));
 
-const variant = '41610270802018';
-const product = 'https://supergoop.com/products/unseen-sunscreen-spf-50?variant=' + variant + '&utm_source=ignore';
+const variant = '12345678901234';
+const product = 'https://store.example/products/daily-sunscreen-spf-50?variant=' + variant + '&utm_source=ignore';
 const signed = 'https://pay.pivota.cc/agenpas/p/pp_aaaaaaaaaaaaaaaaaaaaaaaa#t=do-not-send';
 const input = () => screen.getByRole('textbox', { name: 'Shopping request' });
 const send = () => fireEvent.click(screen.getByRole('button', { name: 'Send' }));
@@ -60,7 +60,7 @@ async function openHome() {
       return editing && this === active && key === 'draft' && value === editing ? '' : value;
     });
     for (const text of [snapshot, JSON.stringify(localStorage), JSON.stringify(sessionStorage), JSON.stringify(writes.mock.calls)]) {
-      expect(text).not.toMatch(/https?:\/\/(?:supergoop\.com|pay\.pivota\.cc)|utm_source|do-not-send|v1\.private|pp_aaaaaaaaaaaaaaaaaaaaaaaa/i);
+      expect(text).not.toMatch(/https?:\/\/(?:store\.example|pay\.pivota\.cc)|utm_source|do-not-send|v1\.private|pp_aaaaaaaaaaaaaaaaaaaaaaaa/i);
     }
     expect(sendMessage).not.toHaveBeenCalled();
     expect(getShoppingDiscoveryFeed).not.toHaveBeenCalled();
@@ -129,7 +129,7 @@ it('clears the old catalog selection and permits a fresh ordinary query after a 
   await waitFor(() => expect(useChatStore.getState().messages.at(-1)?.content).toBe('Ordinary search result'));
   expect(sendMessage).toHaveBeenCalledTimes(1);
   expect(vi.mocked(sendMessage).mock.calls[0][0]).toMatch(/headphones/i);
-  expect(JSON.stringify(vi.mocked(sendMessage).mock.calls)).not.toMatch(/utm_source|https:\/\/supergoop\.com/);
+  expect(JSON.stringify(vi.mocked(sendMessage).mock.calls)).not.toMatch(/utm_source|https:\/\/store\.example/);
 });
 
 it('never carries the previous conversation’s private link into another shopping request', async () => {
@@ -170,5 +170,27 @@ it('keeps ordinary drafts persistent before and after a conversation starts', as
   const id = useChatStore.getState().currentConversationId!;
   enter('Find blue sunglasses');
   expect(persisted().tasks[id].draft).toBe('Find blue sunglasses');
+  isolated();
+});
+
+it.each([
+  ['error', product, /can’t verify this exact item/i],
+  ['interrupted', product, /can’t verify this exact item/i],
+  ['error', signed, /private checkout link/i],
+])('retries a saved %s link request with the link reply, never a search for its placeholder', async (status, link, reply) => {
+  // Older saved state kept the raw link as the request query. On reload it is
+  // cleaned to a placeholder, which must not become a product search on retry.
+  window.localStorage.setItem('pivota-chat-storage', JSON.stringify({ version: 2, state: {
+    currentConversationId: 'legacy', conversations: [{ id: 'legacy', title: link, messages: [
+      { id: 'u', role: 'user', content: link },
+    ] }],
+    tasks: { legacy: { brief: { intent: link }, draft: '', request: { id: 'r', status, query: link } } },
+  } }));
+  await act(async () => useChatStore.persist.rehydrate());
+  const isolated = await openHome();
+  isolated();
+  fireEvent.click(screen.getByRole('button', { name: 'Retry last request' }));
+  await waitFor(() => expect(useChatStore.getState().messages.at(-1)?.content).toMatch(reply));
+  expect(useChatStore.getState().messages.at(-1)?.products ?? []).toEqual([]);
   isolated();
 });

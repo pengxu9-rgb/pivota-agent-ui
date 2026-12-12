@@ -1,18 +1,51 @@
 // Identify links before intent extraction. This is a local disclosure only. It
 // must never resolve an untrusted host, navigate, or infer purchase eligibility.
-const linkStart = /https?:\/\/|\bwww\.|\b[a-z0-9-]{1,63}\.[a-z]{2,63}(?=(?::\d+)?[/?#])|\/products\/|[?&#]variant=/i;
+
+// A bare host (no scheme, no www.) only counts as a link when its last label is
+// one of these TLDs and a path, port or real query follows it. Prose such as
+// "Do you carry Dr.Jart?" or "Ok.Next?" must still reach product search.
+const tlds = [
+  'com', 'net', 'org', 'edu', 'gov', 'info', 'biz', 'shop', 'store', 'online', 'site', 'app', 'dev', 'ai', 'io', 'co', 'me',
+  'tv', 'cc', 'xyz', 'beauty', 'eu', 'asia', 'us', 'ca', 'uk', 'au', 'nz', 'ie', 'de', 'fr', 'it', 'es', 'nl', 'be', 'ch',
+  'at', 'se', 'no', 'dk', 'fi', 'pl', 'pt', 'br', 'mx', 'jp', 'kr', 'cn', 'hk', 'tw', 'sg', 'my', 'th', 'vn', 'ph', 'in',
+  'example', 'test', 'localhost',
+].join('|');
+const bareHost = `\\b(?:[a-z0-9-]{1,63}\\.)+(?:${tlds})(?=:\\d+|\\/|[?#][^\\s?#])`;
+const linkStart = new RegExp(`https?:\\/\\/|\\bwww\\.|${bareHost}|\\/products\\/|[?&#]variant=`, 'i');
 // A buyer can copy just the path or fragment from a card. Keep these out of
 // draft storage and future conversation context even without an origin.
 const privateLink = /(?:^|[\/\s])agenpa[sz]\/p\/|\/checkouts?\b|(?:[?#&]|%23|%3f|%26)(?:t|token|signature|secret|session)(?:=|%3d)|\bv1\.[a-z0-9_-]+\.[a-z0-9_-]{43}(?![a-z0-9_-])/i;
 
+// What history stores in place of a user's link. Retrying a request saved this
+// way must reach the link reply again, never a product search for the words.
+export const SHARED_LINK_TEXT = 'Shared a link';
+export const PRIVATE_LINK_TEXT = 'Private link hidden';
+const PRIVATE_LINK_INLINE = '[private link hidden]';
+const cleanedLinkText = new Set([SHARED_LINK_TEXT, PRIVATE_LINK_TEXT].map(text => text.toLowerCase()));
+
 export function hasShoppingLink(input: string): boolean {
-  return linkStart.test(input) || privateLink.test(input);
+  return linkStart.test(input) || privateLink.test(input) || cleanedLinkText.has(input.trim().toLowerCase());
+}
+
+// Replace only the whitespace-delimited pieces that carry a private link, and
+// keep trailing sentence punctuation so the rest of the message reads normally.
+function redactPrivateLinks(input: string): string {
+  return input.replace(/\S+/g, piece => {
+    if (!privateLink.test(piece)) return piece;
+    const [, trailing] = /([).,!?;:\]]*)$/.exec(piece)!;
+    return PRIVATE_LINK_INLINE + trailing;
+  });
 }
 
 export function shoppingHistoryText(input: string, role = 'user'): string {
-  // Keep ordinary assistant citations, but redact private echoes in old history.
-  if (privateLink.test(input)) return 'Private link hidden';
-  return role === 'user' && hasShoppingLink(input) ? 'Shared a link' : input;
+  // A user turn that held a link is replaced whole; it is never searched again.
+  if (role === 'user') {
+    if (cleanedLinkText.has(input.trim().toLowerCase())) return input.trim();
+    if (privateLink.test(input)) return PRIVATE_LINK_TEXT;
+    return hasShoppingLink(input) ? SHARED_LINK_TEXT : input;
+  }
+  // Keep ordinary assistant citations, and redact only private echoes in old history.
+  return privateLink.test(input) ? redactPrivateLinks(input) : input;
 }
 
 function publicVariant(input: string): string | undefined {
@@ -36,7 +69,7 @@ function publicVariant(input: string): string | undefined {
 }
 
 export function shoppingLinkReply(input: string): string {
-  if (privateLink.test(input)) {
+  if (privateLink.test(input) || input.trim().toLowerCase() === PRIVATE_LINK_TEXT.toLowerCase()) {
     return 'This may be a private checkout link. Open it from the original message. No new order was started.';
   }
   const variant = publicVariant(input);
