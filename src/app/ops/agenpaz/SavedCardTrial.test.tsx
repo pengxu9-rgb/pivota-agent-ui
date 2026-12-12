@@ -169,3 +169,17 @@ it('will not approve after the quote deadline, even if the timer has not fired',
   noWrites();
   expect(sent()).toEqual([{ op: 'status' }]);
 });
+
+it('recovers the actual terminal outcome if another tab won a cancellation race', async () => {
+  reply(review);
+  rpc.mockResolvedValueOnce({ ok: false, status: 409 });
+  reply({ ...review, state: 'completed' });
+  render(<SavedCardTrial />);
+  await click('Cancel');
+  expect(await screen.findByRole('alert')).toBeVisible();
+  noWrites();
+  await click('Refresh status');
+  expect(await screen.findByText('Test order confirmed')).toBeVisible();
+  noWrites();
+  expect(sent().map(c => c.op)).toEqual(['status', 'cancel', 'status']);
+});

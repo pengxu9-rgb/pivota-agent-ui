@@ -39,7 +39,9 @@ function accepts(previous: SavedCardView | null, sent: Write | null, next: Saved
   }
   if (sent?.op === 'prepare') return sent.entry === next.entry && sent.scenario === next.scenario;
   if (!sent || next.state === 'expired') return true;
-  if (sent.op === 'cancel') return next.state === 'cancelled';
+  // A different tab may have finished while our cancellation was in flight.
+  // Accept its matching terminal status without bringing back either action.
+  if (sent.op === 'cancel') return !editable(next);
   return next.state !== 'review' && (sent.op !== 'verify' || next.state !== 'challenge');
 }
 
