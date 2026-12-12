@@ -306,6 +306,16 @@ interface RealAPIProduct {
 
 // Normalized product used across the UI
 export interface ProductResponse {
+  /** Transient, display-only result. Never a Pivota PDP, order reference or verified offer. */
+  discoveryOffer?: {
+    provider: 'shopify_global_catalog';
+    sourceVariantId: string;
+    variantTitle?: string;
+    options: { name: string; label: string }[];
+    linkSelectsVariant: boolean;
+    available?: boolean;
+    expiresAt: number;
+  };
   /** Search-only qualifiers which retrieval did not verify against source evidence. */
   search_unverified_constraints?: string[];
   product_id: string;
