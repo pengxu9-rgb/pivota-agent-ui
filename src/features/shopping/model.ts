@@ -72,7 +72,9 @@ function productClause(query: string): string {
   // Supergoop! or 1.7 fl oz. A title can be entered without an imperative.
   const clauses = query.trim().split(/(?:[;?\n]|\b(?:compare|which|versus)\b|(?<!\bDr|\bMr|\bSt|\bfl|\b\p{L})\.\s+|!\s+(?=(?:find|show|suggest|recommend|search|look|i|my|please|check|keep|remove|drop|do not|don't|only|email|send)\b))/iu);
   const first = clauses[0].trim();
-  const clause = resetTaskPattern.test(first) ? clauses.find(part => discoveryPrefix.test(part.trim()))?.trim() || '' : first;
+  const budgetFirst = /^i have (?:a )?budget/i.test(first) &&
+    !first.replace(/^i have (?:a )?/i, '').replace(budgetPattern, '').trim();
+  const clause = resetTaskPattern.test(first) || budgetFirst ? clauses.find(part => discoveryPrefix.test(part.trim()))?.trim() || '' : first;
   if (!discoveryPrefix.test(clause) && (nonDiscoveryStart.test(clause) || isDecisionQuery(clause))) return '';
   return clause.replace(discoveryPrefix, '').replace(/[.?!]+$/, '').trim();
 }
@@ -84,7 +86,7 @@ function namedProduct(goal: string): boolean {
   const identity = title.replace(/\bspf\s*\d+\+?|\bpa\++/gi, '').trim();
   if (categoryPattern.test(identity)) {
     const specific = identity.replace(categoryPattern, '')
-      .replace(/\b(?:mineral|daily|facial|face|body|tinted|waterproof|dry|oily|skin|sensitive|wireless|running|pink|red|blue|black|white)\b/gi, '').trim();
+      .replace(/\b(?:vegan|organic|natural|unscented|hypoallergenic|oil[ -]free|cruelty[ -]free|non[ -]comedogenic|mineral|daily|facial|face|body|tinted|waterproof|dry|oily|skin|sensitive|wireless|running|pink|red|blue|black|white)\b/gi, '').trim();
     if (!specific) return false;
     // A single distinctive modifier can be a brand even when typed in
     // lowercase ("sony headphones"). Generic category filters stay broad.

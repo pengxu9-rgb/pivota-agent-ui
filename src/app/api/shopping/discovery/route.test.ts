@@ -22,7 +22,7 @@ const upstream = vi.fn<typeof fetch>();
 function canaryCookie(issued: number, key = canaryKey) {
   const signed = 'v1.' + issued + '.' + 'abcd'.repeat(8);
   const mac = createHmac('sha256', key).update('agent.pivota.cc|shopping-discovery|' + signed).digest('hex');
-  return '__Host-pv_discovery=' + signed + '.' + mac;
+  return '__Secure-pv_discovery=' + signed + '.' + mac;
 }
 
 function request(data: unknown = body, headers: Record<string, string> = {}) {

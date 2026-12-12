@@ -23,7 +23,7 @@ function reply(status: number, products: unknown[] = []) {
   });
 }
 
-// The controller provisions a short-lived HttpOnly __Host- cookie for testers.
+// The controller provisions a short-lived HttpOnly, path-scoped __Secure- cookie for testers.
 // Only verify here. Neither the canary key nor the cookie goes to the gateway.
 function audienceAllows(req: Request, gatewaySecret: string): boolean {
   const audience = process.env.SHOPPING_AGENT_DISCOVERY_AUDIENCE;
@@ -33,9 +33,9 @@ function audienceAllows(req: Request, gatewaySecret: string): boolean {
   if (!key || !SERVER_KEY.test(key) || key === gatewaySecret) return false;
 
   const cookies = (req.headers.get('cookie') || '').split(';').map(c => c.trim())
-    .filter(c => c.startsWith('__Host-pv_discovery='));
+    .filter(c => c.startsWith('__Secure-pv_discovery='));
   if (cookies.length !== 1) return false;
-  const parsed = /^__Host-pv_discovery=(v1\.(\d{10})\.[a-f0-9]{32})\.([a-f0-9]{64})$/.exec(cookies[0]);
+  const parsed = /^__Secure-pv_discovery=(v1\.(\d{10})\.[a-f0-9]{32})\.([a-f0-9]{64})$/.exec(cookies[0]);
   if (!parsed) return false;
   const age = Math.floor(Date.now() / 1000) - Number(parsed[2]);
   if (age < 0 || age >= 900) return false;

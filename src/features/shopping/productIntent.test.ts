@@ -29,6 +29,13 @@ describe('Shopping Agent product identity', () => {
     }
   });
 
+  it('preserves an explicit budget before a product request', () => {
+    const ask = 'I have a budget of $40. Find Supergoop Unseen Sunscreen SPF 50';
+    expect(deriveBrief(ask)).toMatchObject({intent: 'Supergoop Unseen Sunscreen SPF 50', budget: { amount: 40, currency: 'USD' }});
+    expect(hasSensitiveShoppingText('I have an allergy. Find sunscreen')).toBe(true);
+    expect(hasSensitiveShoppingText(ask + '. My PIN is 1234')).toBe(true);
+  });
+
   it('keeps the title before a second instruction', () => {
     const name = 'Supergoop! Unseen Sunscreen SPF 50';
     const suffix = ' for the US. Show product details and price only.';
@@ -82,7 +89,7 @@ describe('Shopping Agent product identity', () => {
     expect(next.intent).toBe(first.intent);
   });
 
-  it.each(['sunscreen SPF 50', 'Find Mineral Sunscreen SPF 50', 'Find two moisturizers', 'sunscreen for sensitive skin', 'wireless headphones', 'noise-cancelling headphones'])(
+  it.each(['sunscreen SPF 50', 'Find Mineral Sunscreen SPF 50', 'Find two vegan moisturizers', 'Find two moisturizers', 'sunscreen for sensitive skin', 'wireless headphones', 'noise-cancelling headphones'])(
     'keeps ordinary category discovery broad (%s)', query => {
       expect(deriveBrief(query).namedProduct).toBe(false);
     },

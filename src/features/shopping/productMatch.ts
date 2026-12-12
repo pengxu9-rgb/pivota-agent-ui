@@ -53,7 +53,7 @@ export function listedSize(product: ProductResponse) {
   return reportedSizes(product)[0] || '';
 }
 
-const tokens = (value: string) => value.normalize('NFKC').toLowerCase().replace(/\bspf\s*(\d+)/g, 'spf $1')
+const tokens = (value: string): string[] => value.normalize('NFKC').toLowerCase().replace(/\bspf\s*(\d+)/g, 'spf $1')
   .match(/[\p{L}\p{N}]+/gu) || [];
 const extras = new Set(['battery', 'batteries', 'charger', 'cable', 'adapter', 'earpads', 'pads', 'earcups', 'sleeve', 'strap', 'cases', 'case', 'cover', 'holder', 'replacement', 'compatible', 'accessory', 'protector', 'refill', 'dupe', 'sample', 'bundle', 'mini', 'max', 'plus', 'pro', 'ultra', 'stick', 'body', 'lip', 'tinted']);
 

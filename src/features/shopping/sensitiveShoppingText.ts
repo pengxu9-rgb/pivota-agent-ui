@@ -14,7 +14,7 @@ const privateFields = [
   /\b(?:my pin|pin (?:is|code|number|\d+)|(?:verification|confirmation|security|login|authentication|auth|2fa) code|(?:use |enter )?(?:the )?code\s+\d{4,})\b/i,
   /\b(?:token|secret|signature|session|authorization|pin)\s*[:=]|\b(?:sk|pk)_(?:test|live)_/i,
   /\b(?:date of birth|birth ?date|dob|born on|(?:order|tracking|customer|member|patient)[ _-]?(?:id|number|no|ref(?:erence)?)|private input hidden)\b/i,
-  /\b(?:patient|diagnosed with|my diagnosis|my condition|my prescription|i (?:have|suffer from)|who has|my (?:eczema|psoriasis|diabetes|lupus|allergies|asthma))\b/i,
+  /\b(?:patient|diagnosed with|my diagnosis|my condition|my prescription|i (?:have(?! (?:a )?budget (?:of )?(?:(?:USD|EUR|GBP|CAD|AUD) |[$€£])?\d+(?:\.\d{1,2})?(?:[.;!?]|$))|suffer from)|who has|my (?:eczema|psoriasis|diabetes|lupus|allergies|asthma))\b/i,
 ];
 
 export function hasSensitiveShoppingText(input: string): boolean {
