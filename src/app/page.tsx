@@ -201,11 +201,13 @@ function HomePageApp() {
   const hasUserMessages = messages.some((msg) => msg.role === 'user');
   const photoUploadEnabled = !trial && isShoppingSkinPhotoUploadBetaEnabled();
   const composerBusy = !trial && task.request?.status === 'pending';
-  const suggestions = contextualSuggestions(task.brief, task.displayedProducts.length > 0);
+  const suggestions = contextualSuggestions(task.brief, task.displayedProducts.length > 0)
+    .filter(text => task.displayedProducts.length !== 1 || !text.startsWith('Compare'));
   const queryChips = [
     ...(task.brief.category ? [{ key: 'category', label: task.brief.category }] : []),
     ...(task.brief.fragranceFree ? [{ key: 'fragranceFree', label: 'Fragrance-free required' }] : []),
     ...(task.brief.budget ? [{ key: 'budget', label: `${task.brief.budget.exclusive ? 'Under' : 'Up to'} ${task.brief.budget.currency} ${task.brief.budget.amount}` }] : []),
+    ...(task.brief.requestedSize ? [{ key: 'requestedSize', label: task.brief.requestedSize }] : []),
     ...(task.brief.requestedCount ? [{ key: 'requestedCount', label: `${task.brief.requestedCount} options` }] : []),
   ];
   const greetingName = friendlyName(user);
@@ -379,11 +381,11 @@ function HomePageApp() {
   const removeConstraint = (key: string) => {
     if (composerBusy) return;
     const brief = { ...task.brief, [key]: undefined };
-    if (key === 'category') brief.intent = '';
+    if (key === 'category') { brief.intent = ''; brief.namedProduct = false; brief.requestedSize = undefined; }
     updateTask({ brief });
     // The next request is regenerated from the edited brief, so a removed
     // requirement is absent from both the visible chips and the actual query.
-    const removed = key === 'fragranceFree' ? 'fragrance-free requirement' : key === 'budget' ? 'budget' : key === 'requestedCount' ? 'number of options limit' : 'category requirement';
+    const removed = key === 'requestedSize' ? 'size requirement' : key === 'fragranceFree' ? 'fragrance-free requirement' : key === 'budget' ? 'budget' : key === 'requestedCount' ? 'number of options limit' : 'category requirement';
     void handleSend(`Remove the ${removed}. ${queryForBrief(brief)}`, brief);
   };
 

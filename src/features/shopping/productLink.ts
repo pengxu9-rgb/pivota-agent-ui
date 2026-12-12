@@ -1,3 +1,5 @@
+import { hasSensitiveShoppingText } from './sensitiveShoppingText';
+
 // Identify links before intent extraction. This is a local disclosure only. It
 // must never resolve an untrusted host, navigate, or infer purchase eligibility.
 
@@ -42,7 +44,8 @@ export function shoppingHistoryText(input: string, role = 'user'): string {
   if (role === 'user') {
     if (cleanedLinkText.has(input.trim().toLowerCase())) return input.trim();
     if (privateLink.test(input)) return PRIVATE_LINK_TEXT;
-    return hasShoppingLink(input) ? SHARED_LINK_TEXT : input;
+    if (hasShoppingLink(input)) return SHARED_LINK_TEXT;
+    return hasSensitiveShoppingText(input) ? 'Private input hidden' : input;
   }
   // Keep ordinary assistant citations, and redact only private echoes in old history.
   return privateLink.test(input) ? redactPrivateLinks(input) : input;

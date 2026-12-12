@@ -1,0 +1,89 @@
+import { describe, expect, it } from 'vitest';
+import { deriveBrief, discoveryGoal, hasSensitiveShoppingText, isDecisionQuery, queryForBrief, unsupportedShoppingRequest } from './model';
+
+describe('Shopping Agent product identity', () => {
+  it.each([
+    'Supergoop Unseen Sunscreen SPF 50',
+    'Supergoop! Unseen Sunscreen SPF 50',
+    'supergoop unseen sunscreen spf 50',
+    'supergoop unseen sunscreen',
+    'Dr.Jart+ Cicapair Tiger Grass Color Correcting Treatment',
+    'e.l.f. Power Grip Primer',
+    'AirPods Pro 2',
+    'Sony WH-1000XM5',
+    'New Balance 990v6',
+    'First Aid Beauty Ultra Repair Cream',
+    'The Ordinary Niacinamide 10% + Zinc 1%',
+    'Samsung Galaxy S24 5G',
+  ])('keeps the same product name with and without a search verb (%s)', name => {
+    for (const prompt of [name, 'Find ' + name, 'Do you carry ' + name + '?']) {
+      const brief = deriveBrief(prompt);
+      expect(brief).toMatchObject({ intent: name, namedProduct: true });
+      expect(queryForBrief(brief)).toBe(name);
+      expect(brief.requestedSize).toBeUndefined();
+      expect(unsupportedShoppingRequest(prompt)).toBe(false);
+      expect(isDecisionQuery(prompt)).toBe(false);
+    }
+  });
+
+  it('keeps the title before a second instruction', () => {
+    const name = 'Supergoop! Unseen Sunscreen SPF 50';
+    const suffix = ' for the US. Show product details and price only.';
+    expect(discoveryGoal(name + suffix)).toBe(name);
+    expect(discoveryGoal('Find ' + name + suffix)).toBe(name);
+  });
+
+  it.each([
+    ['Supergoop Unseen Sunscreen SPF 50 1.7 fl oz', 'Supergoop Unseen Sunscreen SPF 50', '1.7 fl oz'],
+    ['Find Supergoop! Unseen Sunscreen SPF 50 (1.7 fl oz)', 'Supergoop! Unseen Sunscreen SPF 50', '1.7 fl oz'],
+    ['Find 50 mL Supergoop Unseen Sunscreen SPF 50', 'Supergoop Unseen Sunscreen SPF 50', '50 mL'],
+    ['Find e.l.f. Power Grip Primer 0.811 fl. oz.', 'e.l.f. Power Grip Primer', '0.811 fl. oz'],
+    ['First Aid Beauty Ultra Repair Cream, 120g', 'First Aid Beauty Ultra Repair Cream', '120g'],
+    ['Nike Air Max 90 size 10', 'Nike Air Max 90', 'size 10'],
+    ['Find Nike Air Max 90 in size 10.5', 'Nike Air Max 90', 'size 10.5'],
+    ['Find New Balance 990v6 US size 9', 'New Balance 990v6', 'US size 9'],
+  ])('preserves the required option separately for %s', (prompt, intent, requestedSize) => {
+    const brief = deriveBrief(prompt);
+    expect(brief).toMatchObject({ intent, namedProduct: true, requestedSize });
+    expect(queryForBrief(brief)).toEqual(intent);
+    expect(brief.requestedCount).toBeUndefined();
+  });
+
+  it('carries the selected size through refinements and clears it on a new product', () => {
+    const intent = 'Supergoop Unseen Sunscreen SPF 50';
+    const first = deriveBrief('Find ' + intent + ' 1.7 fl oz under $39.99');
+    expect(queryForBrief(first)).toBe(intent + '. under USD 39.99');
+    const more = deriveBrief('Show me more', first);
+    expect(more).toMatchObject({ intent, requestedSize: '1.7 fl oz' });
+    const updated = deriveBrief('2.5 fl oz instead', more);
+    expect(updated).toMatchObject({ intent, requestedSize: '2.5 fl oz', budget: first.budget });
+    expect(deriveBrief('Any size', updated).requestedSize).toBeUndefined();
+    const next = deriveBrief('Supergoop Play Sunscreen SPF 50', updated);
+    expect(next.requestedSize).toBeUndefined();
+    expect(next.intent).toBe('Supergoop Play Sunscreen SPF 50');
+  });
+
+  it('does not adopt the size from a comparison reference', () => {
+    const first = deriveBrief('Find a moisturizer under $30');
+    const next = deriveBrief('Compare Alpha Moisturizer 120g versus Beta Moisturizer 50g', first);
+    expect(next.requestedSize).toBeUndefined();
+    expect(next.intent).toBe(first.intent);
+  });
+
+  it.each(['sunscreen SPF 50', 'Find Mineral Sunscreen SPF 50', 'Find two moisturizers', 'sunscreen for sensitive skin'])(
+    'keeps ordinary category discovery broad (%s)', query => {
+      expect(deriveBrief(query).namedProduct).toBe(false);
+    },
+  );
+
+  it.each([
+    'sunscreen user@example.test', 'Find moisturizer for +1 (212) 555-0123',
+    'AirPods Pro 2 card 4111 1111 1111 1111', 'Find shoes ４１１１１１１１１１１１１１１１',
+    'SPF 50 mail to 123 Main Street', 'My address is 3 Arlington', 'token=private', 'api_key: private', 'Private input hidden',
+  ])('does not persist private text as an intent or reuse prior search (%s)', input => {
+    expect(hasSensitiveShoppingText(input)).toBe(true);
+    expect(discoveryGoal(input)).toBeUndefined();
+    expect(unsupportedShoppingRequest(input)).toBe(true);
+    expect(deriveBrief(input, { intent: 'shoes' })).toEqual({ intent: '' });
+  });
+});

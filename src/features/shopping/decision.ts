@@ -1,3 +1,5 @@
+import { listedSize, sizeMatch } from './productMatch';
+import { liveDiscoveryResult } from './shopifyDiscovery';
 import { getPdpV2, type GetPdpV2Response, type ProductResponse } from '@/lib/api';
 import { type DecisionProduct, type DecisionReport, type ShoppingBrief, productKey } from './model';
 import { reviewedIngredientEvidence } from './reviewedEvidence';
@@ -143,7 +145,8 @@ export function evaluateProduct(product: ProductResponse, result: GetPdpV2Respon
   const sourceUrl = safeSourceUrl(p.source_url || p.destination_url || p.external_redirect_url || product.source_url || product.external_redirect_url || product.product_url);
   const sources: DecisionProduct['sources'] = [];
   const missing: string[] = [];
-  if (!canonical.valid) missing.push('Canonical details unavailable or identity could not be verified');
+  const discovery = product.discoveryOffer;
+  if (!discovery && !canonical.valid) missing.push('Canonical details unavailable or identity could not be verified');
   const ingredientModules = modules.filter((module) => module.type === 'ingredients_inci');
   const ingredientData = record(ingredientModules[0]?.data);
   const rawState = canonical.contentStates.ingredients_inci;
@@ -200,7 +203,7 @@ export function evaluateProduct(product: ProductResponse, result: GetPdpV2Respon
   if (brief.fragranceFree && fragrance === 'unverified') missing.push('Verified fragrance-free claim with complete, dated ingredient evidence');
 
   const advertised = canonicalEvidenceRef(product);
-  const unverifiedOffer = canonical.readOnly || Boolean(advertised && (!canonical.ownCommerce || !canonical.commerceReady));
+  const unverifiedOffer = Boolean(discovery) || canonical.readOnly || Boolean(advertised && (!canonical.ownCommerce || !canonical.commerceReady));
   const commerceProduct = canonical.ownCommerce && !unverifiedOffer ? p : {};
   const variants = array(commerceProduct.variants);
   const variantId = string(product.variant_id || product.product_ref?.variant_id || commerceProduct.default_variant_id);
@@ -209,17 +212,18 @@ export function evaluateProduct(product: ProductResponse, result: GetPdpV2Respon
   const variantUnavailable = !unverifiedOffer && variant?.current_own_offer_status === 'unavailable';
   const unresolvedVariant = !unverifiedOffer && Boolean(variantId && !variant);
   const zeroInventory = [commerceProduct.availability?.available_quantity, variant?.availability?.available_quantity, variant?.available_quantity].some((quantity) => typeof quantity === 'number' && quantity <= 0);
-  const outOfStock = product.in_stock === false || commerceProduct.in_stock === false || commerceProduct.availability?.in_stock === false || variant?.availability?.in_stock === false || variant?.in_stock === false || zeroInventory;
+  const outOfStock = (discovery ? discovery.available === false : product.in_stock === false) || commerceProduct.in_stock === false || commerceProduct.availability?.in_stock === false || variant?.availability?.in_stock === false || variant?.in_stock === false || zeroInventory;
   // Catalog observations may still help discovery, but are never substituted for
   // current seller money or for an unresolved explicitly selected variant.
-  const exactAmount = variantUnavailable || unresolvedVariant || (unverifiedOffer && variantId) ? undefined : variant ? priceObject.amount : product.price;
-  const exactCurrency = variantUnavailable || unresolvedVariant || (unverifiedOffer && variantId) ? undefined : variant ? priceObject.currency : product.currency;
+  const exactAmount = variantUnavailable || unresolvedVariant || (unverifiedOffer && variantId && !discovery) ? undefined : variant ? priceObject.amount : product.price;
+  const exactCurrency = variantUnavailable || unresolvedVariant || (unverifiedOffer && variantId && !discovery) ? undefined : variant ? priceObject.currency : product.currency;
   const listedMoney = money(exactAmount, exactCurrency);
-  const price = unverifiedOffer ? (listedMoney === 'Price or currency not provided' ? 'Current seller price unavailable' : `Catalog listed ${listedMoney}; current seller price unverified`)
+  const price = discovery ? (listedMoney === 'Price or currency not provided' ? 'Price unavailable' : `Listed at ${listedMoney}`)
+    : unverifiedOffer ? (listedMoney === 'Price or currency not provided' ? 'Current seller price unavailable' : `Catalog listed ${listedMoney}; current seller price unverified`)
     : variantUnavailable || unresolvedVariant ? 'Price unavailable for this variant' : listedMoney;
   if (variantUnavailable || unresolvedVariant) missing.push('A current sellable offer for this exact variant');
-  if (unverifiedOffer) missing.push('Verified current price and purchase availability for the displayed seller');
-  const size = string(variant?.title) || string(product.attributes?.size) || product.title.match(/\b\d+(?:\.\d+)?\s*(?:ml|g|oz|fl\s*oz|l)\b/i)?.[0] || 'Size not provided';
+  if (unverifiedOffer) missing.push(discovery ? 'Current price and availability at the store' : 'Verified current price and purchase availability for the displayed seller');
+  const size = string(variant?.title) || listedSize(product) || 'Size not provided';
   const retailer = string(product.merchant_name) || (sourceUrl ? new URL(sourceUrl).hostname : 'Retailer not provided');
   if (size === 'Size not provided') missing.push('Size of the displayed offer');
   if (price === 'Price or currency not provided') missing.push('Price and ISO currency');
@@ -230,6 +234,21 @@ export function evaluateProduct(product: ProductResponse, result: GetPdpV2Respon
   });
   const tradeoffs: string[] = unverifiedOffer ? [canonical.valid ? 'Product evidence is available for comparison; current purchase availability for this seller is unverified.' : 'Current product evidence and purchase availability for this seller are unverified.'] : [];
   let eligibility: DecisionProduct['eligibility'] = outOfStock || unresolvedVariant || variantUnavailable || (brief.fragranceFree && fragrance === 'conflict') ? 'rejected' : unverifiedOffer || (brief.fragranceFree && fragrance !== 'verified') || price === 'Price or currency not provided' ? 'unverified' : 'candidate';
+  if (discovery) {
+    tradeoffs.length = 0;
+    if (!discovery.linkSelectsVariant) missing.push('Confirm the selected option on the store page');
+    if (!liveDiscoveryResult(product)) eligibility = 'rejected';
+  }
+  if (brief.requestedSize) {
+    const match = sizeMatch(brief.requestedSize, size);
+    if (match === 'conflict') {
+      eligibility = 'rejected';
+      tradeoffs.push(`The displayed size differs from the requested ${brief.requestedSize}.`);
+    } else if (match === 'unknown' || !variant || !canonical.commerceReady) {
+      if (eligibility !== 'rejected') eligibility = 'unverified';
+      missing.push(`Seller confirmation of the requested size (${brief.requestedSize})`);
+    }
+  }
   if (outOfStock) tradeoffs.push('Rejected for this brief: the product or exact variant is out of stock.');
   if (unresolvedVariant) tradeoffs.push('Rejected for this brief: the exact variant could not be resolved with its own price.');
   if (variantUnavailable) tradeoffs.push('Rejected for this brief: a current price for this exact variant is unavailable.');
@@ -251,12 +270,14 @@ export function evaluateProduct(product: ProductResponse, result: GetPdpV2Respon
     if (eligibility !== 'rejected') eligibility = 'unverified';
     for (const constraint of unverifiedSearch) missing.push(`Source verification of search requirements: ${constraint}`);
   }
-  if (sourceUrl && !sources.some((source) => source.url === sourceUrl)) sources.push({ label: 'Retailer product page', url: sourceUrl });
+  if (!discovery && sourceUrl && !sources.some((source) => source.url === sourceUrl)) sources.push({ label: 'Retailer product page', url: sourceUrl });
   return { product, eligibility, fragrance, ...(verification ? { verification } : {}), ingredientEvidence, sources, size, price, retailer, variantId: variantId || undefined, alternatives, tradeoffs, missing };
 }
 
 export async function buildDecisionReport(products: ProductResponse[], brief: ShoppingBrief, compared: boolean, readPdp: typeof getPdpV2 = getPdpV2): Promise<DecisionReport> {
   const items = await Promise.all(products.map(async (product) => {
+    // Global IDs never cross the internal PDP / cart boundary.
+    if (product.discoveryOffer) return evaluateProduct(product, undefined, brief);
     try {
       const result = await readPdp({ product_id: product.product_id, merchant_id: product.merchant_id, allow_read_only: true, canonical_evidence_ref: canonicalEvidenceRef(product), include: ['ingredients_inci', 'active_ingredients', 'product_overview', 'offers', 'variant_selector'], timeout_ms: 12000 });
       return evaluateProduct(product, result, brief);

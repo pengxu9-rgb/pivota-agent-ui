@@ -1,4 +1,5 @@
 import { hasShoppingLink, shoppingHistoryText } from '@/features/shopping/productLink'
+import { hasSensitiveShoppingText } from '@/features/shopping/sensitiveShoppingText'
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
 import type { ProductResponse } from '@/lib/api'
@@ -71,9 +72,29 @@ interface ChatStore {
 
 // Drafts remain editable in the active task. Never serialize a pasted link
 // (including checkout fragments) or include it in a later model request.
-const withoutLinkDraft = (task: ShoppingTask) => hasShoppingLink(task.draft) ? { ...task, draft: '' } : task
+const privateText = (value: string) => hasShoppingLink(value) || hasSensitiveShoppingText(value)
+const withoutLinkDraft = (task: ShoppingTask) => privateText(task.draft) ? { ...task, draft: '' } : task
 const withoutLinkDrafts = (tasks: Record<string, ShoppingTask>) =>
   Object.fromEntries(Object.entries(tasks).map(([id, task]) => [id, withoutLinkDraft(task)]))
+
+// Keep the entire numbered list in memory only when it includes transient
+// results. Removing individual rows would silently change ordinal references.
+function persistentTask(task: ShoppingTask) {
+  const clean = withoutLinkDraft(task)
+  return {
+    ...clean,
+    displayedProducts: clean.displayedProducts.some(p => p.discoveryOffer) ? [] : clean.displayedProducts,
+    savedProducts: clean.savedProducts.filter(p => !p.discoveryOffer),
+  }
+}
+
+function persistentMessage(message: Message): Message {
+  if (!message.products?.some(p => p.discoveryOffer) && !message.decision?.items.some(i => i.product.discoveryOffer)) return message
+  return {
+    id: message.id, role: message.role, timestamp: message.timestamp,
+    content: 'Run this search again to refresh the store listings.',
+  }
+}
 
 const STORAGE_KEY = 'pivota-chat-storage'
 const MAX_HISTORY = 20
@@ -166,7 +187,7 @@ function restoreMessages(value: unknown): Message[] {
       ...(decision ? { decision } : {}),
       ...(message.kind === 'reply' || message.kind === 'comparison' || message.kind === 'error' ? { kind: message.kind } : {}),
       ...(message.recommendation_paging ? { recommendation_paging: {
-        query: typeof paging.query === 'string' && !hasShoppingLink(paging.query) ? paging.query : '',
+        query: typeof paging.query === 'string' && !privateText(paging.query) ? paging.query : '',
         page: typeof paging.page === 'number' && paging.page > 0 ? paging.page : 1,
         limit: typeof paging.limit === 'number' && paging.limit > 0 ? paging.limit : 12,
         hasMore: paging.hasMore === true,
@@ -188,6 +209,9 @@ function restoreTask(value: unknown, messages: Message[] = []): ShoppingTask {
   const budget = object(rawBrief.budget)
   const brief: ShoppingBrief = Object.hasOwn(raw, 'brief') ? {
     intent: typeof rawBrief.intent === 'string' ? rawBrief.intent : inferred.intent,
+    ...(rawBrief.namedProduct === true ? { namedProduct: true } : {}),
+    ...(typeof rawBrief.requestedSize === 'string' && rawBrief.requestedSize.length <= 64 &&
+      !privateText(rawBrief.requestedSize) ? { requestedSize: rawBrief.requestedSize } : {}),
     ...(typeof rawBrief.category === 'string' ? { category: rawBrief.category } : {}),
     ...(typeof rawBrief.fragranceFree === 'boolean' ? { fragranceFree: rawBrief.fragranceFree } : {}),
     ...(typeof budget.amount === 'number' && Number.isFinite(budget.amount) && budget.amount > 0 &&
@@ -202,8 +226,8 @@ function restoreTask(value: unknown, messages: Message[] = []): ShoppingTask {
     (request.status === 'pending' || request.status === 'complete' || request.status === 'error' || request.status === 'interrupted')
   return {
     ...newShoppingTask(),
-    brief: hasShoppingLink(brief.intent) ? { intent: '' } : brief,
-    draft: typeof raw.draft === 'string' && !hasShoppingLink(raw.draft) ? raw.draft : '',
+    brief: privateText(brief.intent) ? { intent: '' } : brief,
+    draft: typeof raw.draft === 'string' && !privateText(raw.draft) ? raw.draft : '',
     displayedProducts: Array.isArray(raw.displayedProducts) ? products(raw.displayedProducts) : lastProductReply?.products || [],
     savedProducts: products(raw.savedProducts),
     ...(validRequest ? { request: {
@@ -353,7 +377,7 @@ export const useChatStore = create<ChatStore>()(persist((set, get) => ({
   }),
 
   beginRequest: (query, brief) => {
-    if (hasShoppingLink(query)) {
+    if (privateText(query)) {
       query = shoppingHistoryText(query)
       brief = { intent: '' }
     }
@@ -421,6 +445,7 @@ export const useChatStore = create<ChatStore>()(persist((set, get) => ({
   }),
 
   toggleSaved: (product) => {
+    if (product.discoveryOffer) return
     const state = get()
     const task = state.currentConversationId ? state.tasks[state.currentConversationId] : state.draftTask
     if (!task) return
@@ -434,11 +459,11 @@ export const useChatStore = create<ChatStore>()(persist((set, get) => ({
   name: STORAGE_KEY,
   version: 2,
   partialize: (state) => ({
-    conversations: state.conversations,
+    conversations: state.conversations.map(c => ({ ...c, messages: c.messages.map(persistentMessage) })),
     currentConversationId: state.currentConversationId,
     ownerEmail: state.ownerEmail,
-    tasks: withoutLinkDrafts(state.tasks),
-    draftTask: withoutLinkDraft(state.draftTask),
+    tasks: Object.fromEntries(Object.entries(state.tasks).map(([id, task]) => [id, persistentTask(task)])),
+    draftTask: persistentTask(state.draftTask),
   }),
   migrate: migrateChatState,
   merge: (persisted, current) => ({ ...current, ...migrateChatState(persisted), ownerEpoch: uid() }),
