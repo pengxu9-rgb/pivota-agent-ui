@@ -1,24 +1,19 @@
 import 'server-only';
-import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
+import { randomBytes } from 'node:crypto';
 import { NextRequest, NextResponse } from 'next/server';
+import { TTL, boundedBody, mac, port, record, reply, session } from '@/lib/agenpazTrial/server';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
 // This route speaks ONLY to the local, synthetic Shopping Agent fixture.
 // No gateway credentials, customer accounts, raw merchant URLs or checkout URLs.
-const TTL = 60 * 60;
 const ITEM = 'https://store.example/products/new-shade';
 const VARIANT = '89001234567890';
-const MAX_BYTES = 4096;
 const ID = /^[0-9a-f]{32}$/;
 
-function port(value: string | undefined) {
-  return value && /^[1-9][0-9]{3,4}$/.test(value) && +value >= 1024 && +value <= 65535 ? value : null;
-}
-
 function config() {
-  if (process.env.NODE_ENV !== 'development' || process.env.NEXT_PUBLIC_AGENPAZ_TRIAL !== '1'
+  if (process.env.PSA_SAVED_CARD_TRIAL === '1' || process.env.NODE_ENV !== 'development' || process.env.NEXT_PUBLIC_AGENPAZ_TRIAL !== '1'
       || process.env.PSA_TRIAL_ENABLED !== '1') return null;
   const ui = port(process.env.PSA_TRIAL_UI_PORT);
   const bridge = port(process.env.PSA_TRIAL_PORT);
@@ -30,53 +25,6 @@ function config() {
     origin: 'http://127.0.0.1:' + buyer,
     target: 'http://127.0.0.1:' + bridge + '/trial', secret,
   };
-}
-
-function reply(status: number, result: object = { state: 'unavailable' }) {
-  return NextResponse.json(result, {
-    status,
-    headers: { 'Cache-Control': 'private, no-store', 'Referrer-Policy': 'no-referrer',
-      'X-Robots-Tag': 'noindex, nofollow', 'X-Content-Type-Options': 'nosniff' },
-  });
-}
-
-function mac(secret: string, purpose: string, text: string) {
-  return createHmac('sha256', secret).update(purpose + '|' + text).digest('hex');
-}
-
-function session(value: string | undefined, secret: string) {
-  if (!value) return null;
-  const parts = /^([0-9a-f]{64})\.([0-9]{10})\.([0-9a-f]{64})$/.exec(value);
-  if (!parts) return null;
-  const [, id, issued, signature] = parts;
-  const age = Math.floor(Date.now() / 1000) - Number(issued);
-  const expected = mac(secret, 'cookie', id + '.' + issued);
-  return age >= 0 && age < TTL && timingSafeEqual(Buffer.from(signature), Buffer.from(expected)) ? id : null;
-}
-
-function record(x: unknown): x is Record<string, unknown> {
-  return !!x && typeof x === 'object' && !Array.isArray(x);
-}
-
-async function boundedBody(message: Request | Response, form = false): Promise<unknown> {
-  if (!message.body || (!form && !/^application\/json(?:\s*;|$)/i.test(message.headers.get('content-type') || ''))
-      || Number(message.headers.get('content-length')) > MAX_BYTES) return null;
-  const reader = message.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let size = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    size += value.byteLength;
-    if (size > MAX_BYTES) {
-      await reader.cancel();
-      return null;
-    }
-    chunks.push(value);
-  }
-  const text = new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(chunks));
-  if (form) return /^intent=[a-f0-9]{32}$/.test(text) ? { op: 'open', intent: text.slice(7) } : null;
-  return JSON.parse(text);
 }
 
 function fixtureUrl(value: unknown) {
