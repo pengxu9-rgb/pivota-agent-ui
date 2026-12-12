@@ -8,6 +8,7 @@ import {
   useState,
   type FormEvent,
 } from 'react';
+import { offerTraceEnabled, selectedOffer as traceSelection } from '@/features/shopping/offerTrace';
 import { createPortal } from 'react-dom';
 import { useRouter } from 'next/navigation';
 import Image from 'next/image';
@@ -113,6 +114,7 @@ import {
   isExternalOfferRoute,
   isSamePdpListing,
   resolveCheckoutTarget,
+  resolveOfferVariantForCheckout,
   resolvePdpSelectionPrice,
   resolvePdpOfferPricing,
 } from '@/lib/pdpPurchaseFlow';
@@ -2039,6 +2041,23 @@ export function PdpContainer({
       null
     );
   }, [offers, selectedOfferId, internalFirstDefaultOfferId]);
+  const chooseSeller = (offerId: string) => {
+    setSelectedOfferId(offerId);
+    if (!offerTraceEnabled()) return;
+    const offer = offers.find(o => o.offer_id === offerId);
+    if (!offer || !offer.merchant_id) return;
+    const merchantId = offer.merchant_id;
+    const productId = offer.product_id || payload.product.product_id;
+    const variant = resolveOfferVariantForCheckout({
+      variant: selectedVariant, offer, product: payload.product, merchantId, productId,
+    });
+    const price = resolvePdpSelectionPrice(offer, selectedVariant, payload.product, { merchantId, productId });
+    traceSelection({
+      merchant_id: merchantId, product_id: productId, offer_id: offerId,
+      variant_id: variant?.variant_id, quantity: resolvedQuantity,
+      unit_price: price?.unit, currency: price?.currency,
+    }, 'selected');
+  };
   const selectedOfferInStock =
     typeof selectedOffer?.inventory?.in_stock === 'boolean'
       ? selectedOffer.inventory.in_stock
@@ -4438,7 +4457,7 @@ export function PdpContainer({
         sellerProduct={payload.product}
         primaryMerchantId={payload.product.merchant_id || null}
         onSelectOffer={(offerId) => {
-          setSelectedOfferId(offerId);
+          chooseSeller(offerId);
           pdpTracking.track('pdp_action_click', { action_type: 'select_offer', offer_id: offerId });
         }}
         etaRange={effectiveShippingEta as [number, number] | undefined}
@@ -4729,7 +4748,7 @@ export function PdpContainer({
         sellerProduct={payload.product}
         primaryMerchantId={payload.product.merchant_id || null}
         onSelectOffer={(offerId) => {
-          setSelectedOfferId(offerId);
+          chooseSeller(offerId);
           pdpTracking.track('pdp_action_click', { action_type: 'select_offer', offer_id: offerId });
         }}
         etaRange={effectiveShippingEta as [number, number] | undefined}
@@ -4888,7 +4907,7 @@ export function PdpContainer({
         sellerProduct={payload.product}
         primaryMerchantId={payload.product.merchant_id || null}
         onSelectOffer={(offerId) => {
-          setSelectedOfferId(offerId);
+          chooseSeller(offerId);
           pdpTracking.track('pdp_action_click', { action_type: 'select_offer', offer_id: offerId });
         }}
         etaRange={effectiveShippingEta as [number, number] | undefined}
@@ -5032,7 +5051,7 @@ export function PdpContainer({
         sellerProduct={payload.product}
         primaryMerchantId={payload.product.merchant_id || null}
         onSelectOffer={(offerId) => {
-          setSelectedOfferId(offerId);
+          chooseSeller(offerId);
           pdpTracking.track('pdp_action_click', { action_type: 'select_offer', offer_id: offerId });
         }}
         etaRange={effectiveShippingEta as [number, number] | undefined}
@@ -6196,7 +6215,7 @@ export function PdpContainer({
         quantity={resolvedQuantity}
         onClose={() => setShowOfferSheet(false)}
         onSelect={(offerId) => {
-          setSelectedOfferId(offerId);
+          chooseSeller(offerId);
           setShowOfferSheet(false);
           const offer = offers.find((o) => o.offer_id === offerId) || null;
           pdpTracking.track('pdp_action_click', {

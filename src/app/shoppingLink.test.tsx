@@ -41,6 +41,7 @@ afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
   vi.clearAllMocks();
 });
 
@@ -193,4 +194,34 @@ it.each([
   await waitFor(() => expect(useChatStore.getState().messages.at(-1)?.content).toMatch(reply));
   expect(useChatStore.getState().messages.at(-1)?.products ?? []).toEqual([]);
   isolated();
+});
+
+it('US tester sends a count for a public product link, then distinct delivery and render events for a recommended offer', async () => {
+  vi.stubEnv('NEXT_PUBLIC_SHOPPING_AGENT_OFFER_TRACE_ENABLED', '1');
+  const batches: Array<{request_id: string; event:string; entry_mode:string}> = [];
+  vi.mocked(fetch).mockImplementation(async (url, init) => {
+    if (url !== '/api/shopping/offer-trace') return new Response(null, {status:404});
+    batches.push(...JSON.parse(String(init?.body)));
+    return new Response(null,{status:202});
+  });
+  await openHome();
+  paste(product);
+  send();
+  await waitFor(() => expect(batches).toHaveLength(1));
+  expect(batches[0]).toMatchObject({event:'requested',entry_mode:'external_link'});
+  expect(sendMessage).not.toHaveBeenCalled();
+  vi.mocked(sendMessage).mockResolvedValueOnce({
+    products:[{product_id:'item_private',merchant_id:'store_private',title:'Sunscreen',
+      description:'',price:22,currency:'USD',in_stock:true}],
+    reply:'Result',strict_empty:false,metadata:{},page_info:{page:1,page_size:12,has_more:false},
+  });
+  enter('Find sunscreen');
+  send();
+  await waitFor(() => expect(batches).toHaveLength(4));
+  const results = batches.slice(1);
+  expect(results.map(row => row.event).sort()).toEqual(['delivered','rendered','requested']);
+  expect(results.every(row => row.entry_mode === 'recommendation' && row.request_id === results[0].request_id)).toBe(true);
+  expect(results[0].request_id).not.toBe(batches[0].request_id);
+  expect(JSON.stringify(batches)).not.toMatch(/store\.example|item_private|store_private|sunscreen|utm_source|variant=|https?:/i);
+  expect(JSON.stringify(localStorage)).not.toContain(results[0].request_id);
 });
