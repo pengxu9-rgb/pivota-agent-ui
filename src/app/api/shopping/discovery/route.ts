@@ -1,4 +1,5 @@
 import 'server-only';
+import { readJson } from '../readJson';
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { NextResponse } from 'next/server';
 import { isRequestedSize } from '@/features/shopping/model';
@@ -64,41 +65,6 @@ function discoveryTarget(req: Request, secret: string) {
 
 function record(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === 'object' && !Array.isArray(value);
-}
-
-// Check actual bytes as well as the optional declared length. Bound the read
-// even for a client that sends a partial body and leaves the connection open.
-async function readJson(message: Request | Response, max: number, signal: AbortSignal) {
-  if (!message.body) return null;
-  if (!/^application\/json(?:\s*;|$)/i.test(message.headers.get('content-type') || '')
-      || Number(message.headers.get('content-length')) > max || signal.aborted) {
-    void message.body.cancel().catch(() => {});
-    return null;
-  }
-  const reader = message.body.getReader();
-  const stop = () => { void reader.cancel().catch(() => {}); };
-  signal.addEventListener('abort', stop, { once: true });
-  try {
-    let bytes = 0;
-    const parts: Uint8Array[] = [];
-    for (;;) {
-      const chunk = await reader.read();
-      if (signal.aborted) return null;
-      if (chunk.done) break;
-      bytes += chunk.value.byteLength;
-      if (bytes > max) {
-        stop();
-        return null;
-      }
-      parts.push(chunk.value);
-    }
-    return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(parts))) as unknown;
-  } catch {
-    return null;
-  } finally {
-    signal.removeEventListener('abort', stop);
-    reader.releaseLock();
-  }
 }
 
 // Only copy public discovery fields. Keep the exact provider URL and GIDs

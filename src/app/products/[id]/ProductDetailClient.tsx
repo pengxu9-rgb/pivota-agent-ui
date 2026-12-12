@@ -1,5 +1,6 @@
 'use client';
 
+import { selectedOffer as traceSelection } from '@/features/shopping/offerTrace';
 import { useCallback, useEffect, useMemo, useState, useRef, use } from 'react';
 import { useRouter } from 'next/navigation';
 import { useUrlSearchParams } from './useUrlSearchParams';
@@ -1420,6 +1421,10 @@ export default function ProductDetailPage({ params, initialPayload, serviceRecom
             toast.error('Current price and purchase availability for this selection are unverified.');
             return;
           }
+          traceSelection({
+            merchant_id: resolvedMerchantId, product_id: resolvedProductId,
+            offer_id, quantity,
+          }, 'outbound');
           toast.success(buildExternalRedirectNotice(redirectUrl));
           window.open(redirectUrl, '_blank', 'noopener,noreferrer');
           return;
@@ -1544,6 +1549,10 @@ export default function ProductDetailPage({ params, initialPayload, serviceRecom
             toast.error('Current price and purchase availability for this selection are unverified.');
             return;
           }
+          traceSelection({
+            merchant_id: resolvedMerchantId, product_id: resolvedProductId,
+            offer_id, quantity,
+          }, 'outbound');
           toast.success(buildExternalRedirectNotice(redirectUrl));
           window.open(redirectUrl, '_blank', 'noopener,noreferrer');
           return;
@@ -1635,6 +1644,7 @@ export default function ProductDetailPage({ params, initialPayload, serviceRecom
         if (!params.has(key)) params.set(key, value);
       }
 
+      traceSelection(checkoutItems[0], 'checkout_started');
       router.push(`/order?${params.toString()}`);
     })();
   };
@@ -1698,7 +1708,13 @@ export default function ProductDetailPage({ params, initialPayload, serviceRecom
                       product_id: id,
                       merchant_id: merchantId,
                     });
-                    router.push(buildProductHrefForProduct(candidate as any));
+                    const href = buildProductHrefForProduct(candidate);
+                    traceSelection({
+                      merchant_id: merchantId, product_id: candidate.product_id,
+                      variant_id: candidate.variant_id, quantity: 1,
+                      unit_price: candidate.price, currency: candidate.currency,
+                    }, 'selected', href);
+                    router.push(href);
                   }}
                   disabled={!merchantId}
                 >

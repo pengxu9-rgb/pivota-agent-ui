@@ -1,5 +1,6 @@
 'use client'
 
+import { advisoryOrderTrace } from '@/features/shopping/offerTrace'
 import {
   forwardRef,
   type ReactNode,
@@ -2154,6 +2155,7 @@ function OrderFlowInner({
         ? { selected_delivery_option: quotedDeliveryOptionRef.current }
         : {}),
       metadata: {
+        ...(entryMode === 'pdp_direct' && !checkoutToken && !resumeOrder ? advisoryOrderTrace(items) : {}),
         ...(buyerRef ? { buyer_ref: buyerRef } : {}),
         ...(jobId ? { job_id: jobId } : {}),
         ...(market ? { market } : {}),

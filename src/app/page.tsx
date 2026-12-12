@@ -44,6 +44,7 @@ import { sampleLink, showAgenPazTrial, trialPath } from '@/lib/agenpazTrial/disp
 import { toast } from 'sonner';
 import { DecisionComparison } from '@/components/chat/DecisionComparison';
 import { deriveBrief, queryForBrief, contextualSuggestions, productKey, type ShoppingBrief } from '@/features/shopping/model';
+import { deliveredOffers, requestOfferTrace } from '@/features/shopping/offerTrace';
 import { runShoppingTurn } from '@/features/shopping/runShoppingTurn';
 import { buildDecisionReport } from '@/features/shopping/decision';
 
@@ -315,6 +316,7 @@ function HomePageApp() {
     const brief = editedBrief || deriveBrief(query, task.brief);
     const taskSnapshot = task;
     const identity = beginRequest(query, brief);
+    const trace = requestOfferTrace(query, identity.conversationId, taskSnapshot.brief);
     updateTask({ draft: '' }, identity.conversationId);
     const conversationState = useChatStore.getState();
     const requestMessages = conversationState.conversations.find((c) => c.id === identity.conversationId)?.messages || [];
@@ -367,7 +369,9 @@ function HomePageApp() {
         conversationId: identity.conversationId,
         conversationMessages: requestMessages,
       });
-      completeRequest(identity, response.message, response.taskPatch);
+      if (completeRequest(identity, response.message, response.taskPatch)) {
+        deliveredOffers(trace, response.message.decision);
+      }
     } catch (error) {
       console.error('Search error:', error);
       completeRequest(identity, {
@@ -471,7 +475,10 @@ function HomePageApp() {
       const originatingRequestId = conversationId ? origin.tasks[conversationId]?.request?.id : undefined;
       if (!conversationId) return;
       const patchMessage = (patch: Parameters<typeof updateMessageForConversation>[2]) => {
-        if (useChatStore.getState().ownerEpoch === ownerEpoch && useChatStore.getState().tasks[conversationId]?.request?.id === originatingRequestId) updateMessageForConversation(conversationId, messageId, patch);
+        if (useChatStore.getState().ownerEpoch === ownerEpoch && useChatStore.getState().tasks[conversationId]?.request?.id === originatingRequestId) {
+          updateMessageForConversation(conversationId, messageId, patch);
+          if (patch.decision) deliveredOffers(undefined, patch.decision, target.decision);
+        }
       };
       patchMessage({
         recommendation_paging: { ...paging, isLoadingMore: true },

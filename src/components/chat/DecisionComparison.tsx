@@ -12,6 +12,7 @@ import type { ProductResponse } from '@/lib/api';
 import type { DecisionReport } from '@/features/shopping/model';
 import { productKey } from '@/features/shopping/model';
 import { liveDiscoveryResult } from '@/features/shopping/shopifyDiscovery';
+import { openedOffer, renderedOffers } from '@/features/shopping/offerTrace';
 import { safeSourceUrl } from '@/features/shopping/decision';
 
 export function DecisionComparison({ report: savedReport, onSave, savedProducts = [] }: { report: DecisionReport; onSave?: (product: ProductResponse) => void; savedProducts?: ProductResponse[] }) {
@@ -29,7 +30,11 @@ export function DecisionComparison({ report: savedReport, onSave, savedProducts 
     window.addEventListener('focus', refresh);
     return () => { if (timeout !== undefined) window.clearTimeout(timeout); window.removeEventListener('focus', refresh); };
   }, [savedReport, now]);
-  if (report.items.some(({product}) => !liveDiscoveryResult(product, Math.max(now, Date.now())))) {
+  const expired = report.items.some(({product}) => !liveDiscoveryResult(product, Math.max(now, Date.now())));
+  useEffect(() => {
+    if (!expired) renderedOffers(savedReport);
+  }, [savedReport, expired]);
+  if (expired) {
     return <p className="text-sm">Search again to refresh these store listings for your market.</p>;
   }
   return <section aria-label={report.compared ? 'Product comparison' : 'Product evidence'} className="space-y-3">
@@ -57,10 +62,14 @@ export function DecisionComparison({ report: savedReport, onSave, savedProducts 
         {item.missing.length ? <div className="mt-3 text-xs"><span className="font-semibold">Still unverified</span><ul className="ml-4 list-disc">{item.missing.map((line) => <li key={line}>{line}</li>)}</ul></div> : null}
         {item.product.discoveryOffer ? (
           <a className="mt-4 inline-block break-all rounded-full bg-[#534AB7] px-4 py-2 text-sm font-medium text-white"
+            onClick={() => { if (liveDiscoveryResult(item.product)) openedOffer(savedReport, index); }}
             href={item.product.product_url} target="_blank" rel="noopener noreferrer">
             {item.product.discoveryOffer.linkSelectsVariant ? 'View selected option' : 'Check options'} at {item.product.merchant_id}
           </a>
-        ) : <div className="mt-3 flex flex-wrap gap-3 text-xs"><Link href={buildProductHrefForProduct(item.product)} onClick={(event) => { if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return; event.preventDefault(); router.push(appendCurrentPathAsReturn(buildProductHrefForProduct(item.product))); }} className="text-[#534AB7] underline">View product details</Link>{onSave ? <button type="button" onClick={() => onSave(item.product)} aria-pressed={savedProducts.some((saved) => productKey(saved) === productKey(item.product))} className="text-[#534AB7] underline">{savedProducts.some((saved) => productKey(saved) === productKey(item.product)) ? 'Remove from saved' : 'Save to your list'}</button> : null}</div>}
+        ) : <div className="mt-3 flex flex-wrap gap-3 text-xs"><Link href={buildProductHrefForProduct(item.product)} onClick={(event) => { if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return; event.preventDefault();
+          const href = appendCurrentPathAsReturn(buildProductHrefForProduct(item.product));
+          openedOffer(savedReport, index, href);
+          router.push(href); }} className="text-[#534AB7] underline">View product details</Link>{onSave ? <button type="button" onClick={() => onSave(item.product)} aria-pressed={savedProducts.some((saved) => productKey(saved) === productKey(item.product))} className="text-[#534AB7] underline">{savedProducts.some((saved) => productKey(saved) === productKey(item.product)) ? 'Remove from saved' : 'Save to your list'}</button> : null}</div>}
         <ul className="mt-3 space-y-1 text-xs">{item.sources.filter((source) => safeSourceUrl(source.url)).map((source, index) => <li key={`${source.url}-${index}`}><a href={source.url} target="_blank" rel="noopener noreferrer" className="break-words text-[#534AB7] underline">{source.label}</a>{source.observedAt ? ` · observed ${source.observedAt.slice(0, 10)}` : ' · source capture date unavailable'}{source.stale ? ' · needs rechecking' : ''}</li>)}</ul>
       </article>)}
     </div>

@@ -51,7 +51,7 @@ export function shoppingHistoryText(input: string, role = 'user'): string {
   return privateLink.test(input) ? redactPrivateLinks(input) : input;
 }
 
-function publicVariant(input: string): string | undefined {
+function publicProduct(input: string): { variant?: string } | undefined {
   const start = input.search(linkStart);
   if (start < 0) return;
   const [raw] = input.slice(start).split(/[\s<>"']/, 1);
@@ -59,23 +59,30 @@ function publicVariant(input: string): string | undefined {
   const candidate = raw.replace(/[),.!\]]+$/, '');
   // Only repeat a single public numeric variant from a plain product URL.
   // Refuse private fields, redirects, path normalisation and ambiguous links.
-  if (!/^https:\/\/[a-z0-9.-]+\.[a-z]{2,}\/products\/[a-z0-9_-]+\/?\?[^#\\]+$/i.test(candidate)) return;
+  if (!/^https:\/\/[a-z0-9.-]+\.[a-z]{2,}\/products\/[a-z0-9_-]+\/?(?:\?[^#\\]+)?$/i.test(candidate)) return;
   try {
     const params = new URL(candidate).searchParams;
     if (Array.from(params.values()).some(value => !/^[a-z0-9 _.-]*$/i.test(value))) return;
     if (Array.from(params.keys()).some(key => !/^(variant|utm_[a-z_]+|gclid|fbclid)$/.test(key))) return;
     const variants = params.getAll('variant');
-    if (variants.length === 1 && /^[1-9]\d{0,19}$/.test(variants[0])) return variants[0];
+    if (!variants.length) return {};
+    if (variants.length === 1 && /^[1-9]\d{0,19}$/.test(variants[0])) return { variant: variants[0] };
   } catch {
     // Malformed URLs take the same safe path as unsupported ones.
   }
+}
+
+// Only an unambiguous public product request can produce a request count.
+// Private/checkout links, stored placeholders and malformed input stay local.
+export function publicProductRequest(input: string): boolean {
+  return !privateLink.test(input) && Boolean(publicProduct(input));
 }
 
 export function shoppingLinkReply(input: string): string {
   if (privateLink.test(input) || input.trim().toLowerCase() === PRIVATE_LINK_TEXT.toLowerCase()) {
     return 'This may be a private checkout link. Open it from the original message. No new order was started.';
   }
-  const variant = publicVariant(input);
+  const variant = publicProduct(input)?.variant;
   const prefix = variant ? `Your link specifies variant ${variant}. ` : '';
   return prefix + 'I can’t verify this exact item or start AgenPaz checkout from this link yet. Check the selected option and price on the store page. No order was started.';
 }
