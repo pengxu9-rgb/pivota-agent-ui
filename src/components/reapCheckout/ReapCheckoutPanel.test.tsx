@@ -164,7 +164,7 @@ describe('ReapCheckoutPanel', () => {
     const banner = screen.getByTestId('reap-deadline-banner');
     expect(banner.getAttribute('role')).toBe('alert');
     expect(banner.textContent).toMatch(/Approve within 5 minutes/);
-    expect(banner.textContent).toMatch(/Reap's page may show a longer timer/);
+    expect(banner.textContent).toMatch(/Our payment partner's page may show a longer timer/);
     expect(screen.getByTestId('reap-pay-note').textContent).toMatch(/Pivota never sees or stores your card/);
     expect(document.querySelector('iframe')).toBeNull();
     expect(document.querySelector('input[autocomplete^="cc-"]')).toBeNull();
@@ -210,25 +210,25 @@ describe('ReapCheckoutPanel', () => {
     expect(openWindow).toHaveBeenCalledWith('https://pay.prava.space/enroll/3fa85f64');
   });
 
-  it('card setup marks an "Add card" step, never "Approve on Reap"', async () => {
+  it('card setup marks an "Add card" step, never "Approve order"', async () => {
     renderPanel(scriptedFetch(needsEnrollmentCheckout()));
     await fillAndSubmit();
     await screen.findByTestId('reap-continue');
     const current = screen.getByRole('list', { name: 'Checkout progress' }).querySelector('[aria-current="step"]');
     expect(current?.textContent).toBe('Add card');
-    expect(screen.getByRole('list', { name: 'Checkout progress' }).textContent).not.toMatch(/Approve on Reap/);
+    expect(screen.getByRole('list', { name: 'Checkout progress' }).textContent).not.toMatch(/Approve order/);
   });
 
-  it('the approval phase marks the "Approve on Reap" step', async () => {
+  it('the approval phase marks the "Approve order" step', async () => {
     renderPanel(scriptedFetch(awaitingApprovalCheckout()));
     await fillAndSubmit();
     await screen.findByTestId('reap-continue');
     expect(screen.getByRole('list', { name: 'Checkout progress' }).querySelector('[aria-current="step"]')?.textContent)
-      .toBe('Approve on Reap');
+      .toBe('Approve order');
   });
 
   it.each([
-    ['processing', processingCheckout(), /Reap is placing your order/],
+    ['processing', processingCheckout(), /Our payment partner is placing your order/],
     ['deadline_passed', deadlinePassedCheckout(), /approval window closed/],
   ])('%s', async (phase, checkout, text) => {
     renderPanel(scriptedFetch(checkout));

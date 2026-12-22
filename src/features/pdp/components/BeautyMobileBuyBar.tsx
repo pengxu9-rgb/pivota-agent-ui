@@ -43,7 +43,7 @@ export function BeautyMobileBuyBar({
   isExternalPurchase?: boolean;
   externalRetailerLabel?: string | null;
   /**
-   * Reap checkout demo (links-out PDPs only). When set, "Checkout with Reap" becomes the primary CTA, to the
+   * Reap checkout demo (links-out PDPs only). When set, its "Checkout" becomes the primary CTA, to the
    * RIGHT of a secondary "View at <store>". When null (the default: flags off, or a merchant outside the
    * demo) this component renders exactly what it rendered before the demo existed.
    */
@@ -144,11 +144,7 @@ export function BeautyMobileBuyBar({
             style={{ background: 'var(--pv-gradient-primary, linear-gradient(135deg, #534AB7 0%, #7B6FD4 50%, #1D9E75 100%))' }}
           >
             <ShieldCheck className="h-4 w-4 shrink-0" aria-hidden="true" />
-            {/* Two short lines below 440px so the store button keeps room for its label. */}
-            <span className="flex flex-col items-start leading-tight min-[440px]:flex-row min-[440px]:items-center">
-              <span className="whitespace-pre">Checkout </span>
-              <span>with Reap</span>
-            </span>
+            Checkout
           </button>
         </>
       ) : (

@@ -1,7 +1,7 @@
 'use client';
 import { snapshotDisplayedMoney, type ExpectedMoney } from '@/lib/reapCheckout/expectedMoney';
 
-// "Checkout with Reap" as the primary CTA of a links-out PDP's purchase bar — demo only.
+// The payment-partner "Checkout" button as the primary CTA of a links-out PDP's purchase bar — demo only.
 //
 // FLAG OFF (NEXT_PUBLIC_REAP_CHECKOUT_DEMO unset, the default): renders null and makes NO request,
 // so the PDP is exactly today's. Flag on: asks /api/reap-checkout/config once per page load (404
@@ -105,7 +105,7 @@ export type ReapCheckoutEntryProps = {
 };
 
 /**
- * The demo entry as data for the PDP's own purchase bar: `cta` is non-null only when "Checkout with Reap"
+ * The demo entry as data for the PDP's own purchase bar: `cta` is non-null only when that "Checkout"
  * should be offered (flag on, server switch on, demo merchant, not gate-declined), and `sheet` is the
  * checkout sheet to render once anywhere in the page. With the flag off, `cta` is null, `sheet` is null
  * and no request is made — the bar renders exactly what it renders on main.

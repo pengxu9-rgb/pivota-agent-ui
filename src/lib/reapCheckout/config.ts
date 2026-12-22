@@ -1,6 +1,6 @@
 // THE REAP CHECKOUT DEMO SWITCHES. Both default OFF, and both must be on.
 //
-//   NEXT_PUBLIC_REAP_CHECKOUT_DEMO   client: renders the "Checkout with Reap" entry at all. Off = the PDP
+//   NEXT_PUBLIC_REAP_CHECKOUT_DEMO   client: renders the payment-partner "Checkout" entry at all. Off = the PDP
 //                                    renders exactly what it renders today and makes no extra request.
 //   REAP_CHECKOUT_DEMO_ENABLED       server: the /api/reap-checkout routes answer at all. Off = 404,
 //                                    whatever a client sends. A client flag is a build-time constant

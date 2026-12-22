@@ -82,7 +82,7 @@ export async function POST(req: NextRequest) {
     ? { domain, market: validated.market, merchantIds: [] }
     : readDemoMerchantConfig().find((m) => m.domain === domain);
   if (!domain || !merchant) {
-    return finish(json({ error: 'merchant_not_in_demo', message: 'This merchant is not part of the Reap demo.' }, 403));
+    return finish(json({ error: 'merchant_not_in_demo', message: 'This merchant is not part of this checkout demo.' }, 403));
   }
   if (merchant.market !== validated.market) {
     return finish(

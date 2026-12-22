@@ -1,4 +1,4 @@
-// GET /api/reap-checkout/config — which merchants show "Checkout with Reap" (demo scope), and in which market.
+// GET /api/reap-checkout/config — which merchants show the payment-partner checkout (demo scope), and in which market.
 // 404 when the demo is off. Only fetched by the client when NEXT_PUBLIC_REAP_CHECKOUT_DEMO is on.
 import { readDemoMerchants, reapConsentVersion, reapTermsUrl } from '@/lib/reapCheckout/config';
 import { NextRequest } from 'next/server';

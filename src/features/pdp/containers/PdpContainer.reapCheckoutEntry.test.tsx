@@ -163,8 +163,8 @@ describe('PDP purchase bar: Buy with Reap', () => {
     const secondary = screen.getByTestId('buybar-store-secondary');
     const order = Array.from(bar.querySelectorAll('button')).map((b) => b.dataset.testid || b.getAttribute('aria-label'));
     expect(order).toEqual(['Decrease quantity', 'Increase quantity', 'buybar-store-secondary', 'buybar-reap-primary']);
-    // Primary: filled, shield icon, "Checkout with Reap", never shrinks — and NO price.
-    expect(primary.textContent?.trim()).toBe('Checkout with Reap');
+    // Primary: filled, shield icon, "Checkout", never shrinks — and NO price.
+    expect(primary.textContent?.trim()).toBe('Checkout');
     expect(primary.className).toMatch(/\bshrink-0\b/);
     expect(primary.className).toMatch(/\bwhitespace-nowrap\b/);
     expect(primary.querySelector('svg.lucide-shield-check')).not.toBeNull();
