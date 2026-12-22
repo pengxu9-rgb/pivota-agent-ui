@@ -174,7 +174,7 @@ describe('arming guard: both flags on, but not loopback + non-production -> 404 
         { domain: 'judydoll.com', market: 'US' },
         { domain: 'jsmbeauty.sg', market: 'SG' },
       ]);
-      expect(body.terms).toEqual({ url: 'https://pivota.cc/terms', version: 'reap-agentic-v1' });
+      expect(body.terms).toEqual({ url: 'https://pivota.cc/terms' });
       expect(JSON.stringify(body)).not.toContain('merch_');
     }
   });
@@ -211,6 +211,9 @@ describe('POST /api/reap-checkout (armed)', () => {
     // The code goes to the door EXACTLY as typed.
     expect(rpc.params.arguments.checkout.discounts).toEqual({ codes: [' PeachIE20 '] });
     expect(rpc.params.arguments.checkout.context).toEqual({ address_country: 'US' });
+    // Recorded with the purchase; the browser neither sends it nor sees it.
+    expect(rpc.params.arguments.checkout.buyer.consent_version).toBe('pivota-checkout-v2');
+    expect(JSON.stringify(body)).not.toContain('pivota-checkout-v2');
   });
 
   it('SELLER CONTRACT: create sends checkout.reap.expected_merchant_domain from SERVER config, never the browser\'s spelling', async () => {
@@ -918,13 +921,24 @@ describe('same-purchase contact continuation endpoint', () => {
     const original = JSON.parse(String(fetchMock.mock.calls[0][1].body)).params.arguments;
     fetchMock.mockClear(); gatewayAnswers(awaitingApprovalCheckout());
     const { POST } = await import('./[checkoutId]/resume/route');
-    const response = await POST(createReq(), context());
+    const response = await POST(createReq({ consent_version: original.checkout.buyer.consent_version }), context());
     expect(response.status).toBe(200); expect((await response.json()).checkout.id).toBe(REAP_ID);
     expect(fetchMock).toHaveBeenCalledTimes(1);
     const rpc = JSON.parse(String(fetchMock.mock.calls[0][1].body));
     expect(rpc.params.name).toBe('resume_checkout');
     expect(rpc.params.arguments).toEqual({ ...original, checkout_id: REAP_ID });
     expect(response.headers.get('set-cookie')).toBeNull();
+  });
+  it.each([
+    ['the version it was opened with', { consent_version: 'pivota-checkout-v1' }, 'pivota-checkout-v1'],
+    ['the version before versions were kept, when none was saved', {}, 'reap-agentic-v1'],
+    ['that same one for a malformed version', { consent_version: 'x'.repeat(33) }, 'reap-agentic-v1'],
+  ])('resumes with %s, never the current one', async (_name, extra, expected) => {
+    arm(); gatewayAnswers(awaitingApprovalCheckout());
+    const { POST } = await import('./[checkoutId]/resume/route');
+    expect((await POST(createReq(extra), context())).status).toBe(200);
+    const sent = JSON.parse(String(fetchMock.mock.calls[0][1].body));
+    expect(sent.params.arguments.checkout.buyer.consent_version).toBe(expected);
   });
   it.each(['missing', 'rotated'])('a %s buyer cookie never resumes or mints a replacement', async (kind) => {
     arm(); const { POST } = await import('./[checkoutId]/resume/route');

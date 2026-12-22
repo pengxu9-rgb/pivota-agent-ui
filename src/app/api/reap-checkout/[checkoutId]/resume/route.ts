@@ -1,6 +1,6 @@
 // Same-purchase contact re-entry. An error is never permission to create a replacement.
 import { NextRequest } from 'next/server';
-import { canonicalMerchantDomain, readDemoMerchantConfig, reapCheckoutProfile, reapConsentVersion } from '@/lib/reapCheckout/config';
+import { canonicalMerchantDomain, readDemoMerchantConfig, reapCheckoutProfile, acceptedConsentVersion } from '@/lib/reapCheckout/config';
 import { buildCreateCheckoutArgs, validateReapCreateBody } from '@/lib/reapCheckout/createRequest';
 import { mintBuyerToken } from '@/lib/reapCheckout/buyerToken.server';
 import { callUcpTool } from '@/lib/reapCheckout/gatewayClient.server';
@@ -35,7 +35,7 @@ export async function POST(req: NextRequest, context: { params: Promise<{ checko
       !merchant.productIds?.includes(validated.input.product_id))) return json({ error: 'continuation_not_available' }, 403);
   const limited = rateLimited('create', buyerId); if (limited) return limited;
   const toolArgs = buildCreateCheckoutArgs(validated.input, {
-    consentVersion: reapConsentVersion(), profileUrl: config.profileUrl,
+    consentVersion: acceptedConsentVersion(body.consent_version), profileUrl: config.profileUrl,
     expectedMerchantDomain: merchant.domain, itemSource: source,
   });
   const outcome = await callUcpTool({ base: config.base, apiKey: config.apiKey, userToken: mintBuyerToken(config.token, buyerId),

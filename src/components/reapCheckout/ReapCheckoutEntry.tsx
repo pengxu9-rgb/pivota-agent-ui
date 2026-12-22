@@ -24,7 +24,7 @@ import {
 // Lazy: a PDP only downloads the checkout panel when the demo is on AND the buyer opens it.
 const ReapCheckoutPanel = lazy(() => import('./ReapCheckoutPanel').then((m) => ({ default: m.ReapCheckoutPanel })));
 
-type DemoConfig = { merchants: DemoMerchant[]; terms: { url: string; version: string } | null };
+type DemoConfig = { merchants: DemoMerchant[]; terms: { url: string } | null };
 const EMPTY_CONFIG: DemoConfig = { merchants: [], terms: null };
 
 type OfferLike = Record<string, unknown> | null | undefined;
@@ -45,9 +45,7 @@ function loadDemoConfig(): Promise<DemoConfig> {
         if (!res.ok) throw new Error(`config ${res.status}`);
         const body = await res.json();
         const terms =
-          body?.terms && typeof body.terms.url === 'string' && typeof body.terms.version === 'string'
-            ? { url: body.terms.url as string, version: body.terms.version as string }
-            : null;
+          body?.terms && typeof body.terms.url === 'string' ? { url: body.terms.url as string } : null;
         return { merchants: Array.isArray(body?.merchants) ? (body.merchants as DemoMerchant[]) : [], terms };
       })
       .catch(() => {

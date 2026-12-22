@@ -33,7 +33,7 @@ committed:
 | # | Screen | Shot |
 |---|---|---|
 | 1 | The product page of a links-out merchant. **"Checkout"** is the primary (filled) button in the purchase bar, to the right of a secondary outlined store button. The bar shows **no price or total**: nothing is known until the merchant quotes the buyer's address. Below 560 px the store button reads "Visit store", and below 440 px it shows its icon only. | `reap-checkout-demo/01-pdp-buy-with-reap.jpg` (390 px), `01b-pdp-buy-with-reap-375.jpg` (375 px) |
-| 2 | A sheet shows the quantity chosen on the page, and asks for shipping details (postcode required), an optional **offer code** and the terms. The terms are a link plus the version tag that gets recorded. There is no card field. | `02-form.jpg`, `03-form-filled-offer-code.jpg` |
+| 2 | A sheet shows the quantity chosen on the page, and asks for shipping details (postcode required), an optional **offer code** and the terms. The terms are a link; the consent version is recorded with the purchase and not shown. There is no card field. | `02-form.jpg`, `03-form-filled-offer-code.jpg` |
 | 3 | "Getting your total from the merchant…" takes about 30–45 s. | `04-preparing-quote.jpg` |
 | 4 | **The quote**, the **only place a total appears**. It shows the checkout's own rows: Items, Shipping, Tax (or "Tax included in prices"), **Discount (negative)** and Total, plus "Offer code applied" or "Code not applied". | `05-awaiting-approval-quote.jpg`, `14-awaiting-tax-included-sgd.jpg` |
 | 5 | A prominent **"Approve within 5 minutes — by HH:MM"** banner. Reap's page may show a longer timer, but ours is the one that counts. Below it, **"Continue to secure payment"** opens Reap's own page in a **new tab**, with a note that our payment partner handles the card and Pivota never sees it. | `06-awaiting-approval-handoff.jpg` |
@@ -79,7 +79,7 @@ Set these in the UI checkout, in git-ignored files only:
 | `REAP_CHECKOUT_GATEWAY_BASE_URL` | `http://127.0.0.1:<proxy port>`, which must be loopback |
 | `REAP_CHECKOUT_AGENT_API_KEY` | the demo agent's key (`ak_live_<64 hex>`); type it into the file yourself, never paste it anywhere else |
 | `REAP_CHECKOUT_DEMO_MERCHANTS` | `domain:MARKET[:merchant_id][,…]` |
-| `REAP_CHECKOUT_TERMS_URL`, `REAP_CHECKOUT_CONSENT_VERSION` | optional; defaults `https://pivota.cc/terms`, `reap-agentic-v1` |
+| `REAP_CHECKOUT_TERMS_URL`, `REAP_CHECKOUT_CONSENT_VERSION` | optional; defaults `https://pivota.cc/terms`, `pivota-checkout-v2`. A configured version replaces the default, so remove an old one |
 | `REAP_DEMO_USER_JWT_*` | written by the keygen below |
 
 - **Merchants:** the domain is the seller the buyer is shown. It is sent as `checkout.reap.expected_merchant_domain` and must equal the seller the gateway publishes. The optional `merchant_id` is the `<merchant>` segment of the catalog product key. When it is set and the gateway publishes a `reap.merchant_id`, the two must agree. A `reap.merchant_id` published as two different values, or malformed, is refused whether or not an id is configured. External-seed rows publish no merchant id, so leave it out for them.

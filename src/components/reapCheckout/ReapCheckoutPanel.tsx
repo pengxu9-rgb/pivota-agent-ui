@@ -16,7 +16,7 @@ import { isCheckoutForItem, type ReapCheckoutView, type ReapTotalRow } from '@/l
 import { vetReapHostedUrl } from '@/lib/reapCheckout/hostedUrl';
 import { formatMinorAmount } from '@/lib/reapCheckout/formatMinor';
 import { MAX_OFFER_CODE_CODE_POINTS, validateReapCreateBody } from '@/lib/reapCheckout/createRequest';
-import { ATTEMPT_PREFIX, readAttempt, writeAttempt, requestFingerprint, withAttemptLock } from '@/lib/reapCheckout/attempt';
+import { ATTEMPT_PREFIX, type Attempt, readAttempt, writeAttempt, requestFingerprint, withAttemptLock } from '@/lib/reapCheckout/attempt';
 import { fetchReapCheckout, useReapCheckoutPoll, latestCheckoutReadGeneration } from './useReapCheckoutPoll';
 
 // The open checkout for a product survives the sheet closing, a reload, AND a new tab (the buyer may come
@@ -50,8 +50,8 @@ export type ReapCheckoutPanelProps = {
   storeLabel?: string | null;
   /** The quantity chosen on the PDP; sent to create_checkout so the merchant's quote prices it. 1..10. */
   quantity?: number;
-  /** The terms the buyer accepts: shown as a link with its version tag, which is what is recorded. */
-  terms?: { url: string; version: string } | null;
+  /** The terms the buyer accepts, shown as a link. The server records the consent version; the buyer is not shown it. */
+  terms?: { url: string } | null;
   /** Test seams. */
   fetchImpl?: typeof fetch;
   openWindow?: (url: string) => void;
@@ -788,7 +788,7 @@ export function ReapCheckoutPanel(props: ReapCheckoutPanelProps) {
           continuationDispatchedId = active;
           const res = await fetchImpl(`/api/reap-checkout/${encodeURIComponent(active!)}/resume`, {
             method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({ ...payload, idempotency_key: existing!.key, buyer_scope: existing!.scope }),
+            body: JSON.stringify({ ...payload, idempotency_key: existing!.key, buyer_scope: existing!.scope, ...(existing!.consentVersion ? { consent_version: existing!.consentVersion } : {}) }),
           });
           const body = await res.json().catch(() => null);
           if (!res.ok || !body?.checkout || body.checkout.id !== active || !isCheckoutForItem(body.checkout, props.productId)) {
@@ -803,8 +803,11 @@ export function ReapCheckoutPanel(props: ReapCheckoutPanelProps) {
           poll.reset(body.checkout as ReapCheckoutView);
           return;
         }
-        const attempt = existing && existing.scope === sessionBody.scope && existing.fingerprint === fingerprint
+        const recovering = existing?.resolved === false;
+        const base: Attempt = existing && existing.scope === sessionBody.scope && existing.fingerprint === fingerprint
           ? existing : { fingerprint, key: newKey(), scope: sessionBody.scope, resolved: false, ...(payload.item_source ? { itemSource:payload.item_source } : {}), ...(payload.selection ? {selection:payload.selection} : {}), ...(originalMoney ? {expectedMoney:originalMoney} : {}) };
+        // A new create records today's consent version; one being recovered keeps the version it was sent with.
+        const attempt: Attempt = recovering ? base : { ...base, consentVersion: sessionBody.consent_version };
         writeAttempt(props.productId, { ...attempt, resolved: false });
         setPendingAttempt(true);
         const res = await fetchImpl('/api/reap-checkout', {
@@ -1193,8 +1196,8 @@ export function ReapCheckoutPanel(props: ReapCheckoutPanelProps) {
               >
                 terms
               </a>
-              {props.terms?.version ? <> (version {props.terms.version})</> : null} for purchases completed
-              through Reap. Reap handles payment on its own page; Pivota never sees my card.
+              {' '}for purchases completed through our payment partner. Our payment partner handles payment on its
+              own page; Pivota never sees my card.
               {errFor('consent') ? <span className="block text-red-700">{errFor('consent')}</span> : null}
             </span>
           </label>

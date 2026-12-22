@@ -714,7 +714,7 @@ describe('ReapCheckoutPanel', () => {
     expect(readActiveCheckoutId(PRODUCT_ID)).not.toBeNull();
   });
 
-  it('C4: the consent names the terms link and the version tag that is recorded', async () => {
+  it('C4: the consent links to the terms', async () => {
     render(
       <ReapCheckoutPanel
       expectedMoney={{expected_unit_price_minor:1399,expected_currency:"USD"}}
@@ -722,14 +722,13 @@ describe('ReapCheckoutPanel', () => {
         productTitle="Silky Matte Lip Ink"
         merchantDomain="judydoll.com"
         market="US"
-        terms={{ url: 'https://pivota.cc/terms', version: 'reap-agentic-v1' }}
+        terms={{ url: 'https://pivota.cc/terms' }}
         fetchImpl={vi.fn() as unknown as typeof fetch}
       />,
     );
     const link = await screen.findByTestId('reap-terms-link');
     expect(link.getAttribute('href')).toBe('https://pivota.cc/terms');
     expect(link.getAttribute('rel')).toMatch(/noopener/);
-    expect(screen.getByTestId('reap-consent-text').textContent).toMatch(/version reap-agentic-v1/);
   });
 
   it('A: the PDP quantity is sent to create_checkout (the quote prices it)', async () => {
@@ -1217,6 +1216,25 @@ describe('stage-safe enrollment continuation', () => {
     expect(JSON.parse(String(calls[1][1].body))).toEqual(body);
     expect(readActiveCheckoutId(PRODUCT_ID)).toBe(id);
     expect(JSON.stringify(Object.values(localStorage))).not.toMatch(/ada@example|Lovelace|Brannan/);
+  });
+  it.each([
+    ['pivota-checkout-v1', 'pivota-checkout-v1'],
+    [undefined, undefined],
+  ])('a checkout opened under consent version %s resumes with it although new ones record another', async (opened, sent) => {
+    // The session names the version in force; the server decides what an attempt without one was opened with.
+    const session = (version?: string) => jsonResponse({ scope: 'test-buyer-scope', ...(version ? { consent_version: version } : {}) });
+    const panel = (fetchImpl: typeof fetch) => render(<ReapCheckoutPanel expectedMoney={{expected_unit_price_minor:1399,expected_currency:"USD"}} productId={PRODUCT_ID}
+      productTitle="Silky Matte Lip Ink" merchantDomain="judydoll.com" market="US" fetchImpl={fetchImpl} openWindow={vi.fn()} now={() => NOW} newIdempotencyKey={() => 'idem-key-0001'} />);
+    panel((async (url: string) => url.endsWith('/session') ? session(opened) : jsonResponse({ checkout: viewOf(needsEnrollmentCheckout()) })) as typeof fetch);
+    await fillAndSubmit(); await screen.findByTestId('reap-status');
+    expect(JSON.parse(localStorage.getItem(ATTEMPT_PREFIX + PRODUCT_ID)!).consentVersion).toBe(opened);
+    cleanup();
+    const later = vi.fn(async (url: string, _init?: RequestInit) => url.endsWith('/session') ? session('pivota-checkout-v2')
+      : jsonResponse({ checkout: url.endsWith('/resume') ? viewOf(awaitingApprovalCheckout()) : paused() }));
+    panel(later as unknown as typeof fetch); await screen.findByTestId('reap-contact-reentry');
+    await fillAndSubmit(); await screen.findByTestId('reap-continue');
+    const resume = later.mock.calls.find(([url]) => url.endsWith('/resume'))!;
+    expect(JSON.parse(String(resume[1]!.body)).consent_version).toBe(sent);
   });
   it('changed re-entry details cannot prepare, mint a key, or resume', async () => {
     renderPanel(scriptedFetch(needsEnrollmentCheckout())); await fillAndSubmit('OLD'); await screen.findByTestId('reap-status'); cleanup();

@@ -5,8 +5,8 @@
 //      sentences still name the partner: the UI reads its codes, never its sentences.
 //
 // Identifiers keep the name (message codes, item_source, the id prefix, routes, test ids): other code matches
-// them. The consent box keeps its sentence and its version tag too: it is what the buyer agrees to, so its
-// wording is a decision of its own. It is pinned below, so it can only change on purpose.
+// them. The consent sentence is pinned with the version recorded for it: it is what the buyer agrees to, so
+// neither may change without the other.
 import { readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import ts from 'typescript';
@@ -35,10 +35,13 @@ const NAME = /\b(?:Reap|Prava|PRAVA|REAP)(?![A-Za-z_])|(?<![\w./-])(?:reap|prava
 const names = (text: string) => NAME.test(text);
 const squash = (text: string) => text.replace(/\s+/g, ' ').trim();
 
-const CONSENT_TEXT = 'for purchases completed through Reap. Reap handles payment on its own page; Pivota never sees my card.';
+const CONSENT_VERSION = 'pivota-checkout-v2';
+const CONSENT_TEXT =
+  "I agree to Pivota's terms for purchases completed through our payment partner. Our payment partner handles payment on its own page; Pivota never sees my card.";
 
 /** Every string literal, template piece and JSX text. A lone lowercase word (`'reap'`) is a value, not a sentence. */
 function sourceTexts(file: string, code: string): string[] {
+  if (!/reap|prava/i.test(code)) return []; // parsing every file is slow, and most never mention it
   const out: string[] = [];
   const source = ts.createSourceFile(file, code, ts.ScriptTarget.Latest, true, file.endsWith('x') ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
   const visit = (node: ts.Node) => {
@@ -69,14 +72,14 @@ describe('source text', () => {
       .toEqual(['with Reap', 'on Reap&apos;s page', 'at Reap', 'Reap']);
   });
 
-  it('nothing in the shipped source names the partner, except the consent sentence', () => {
+  it('nothing in the shipped source names the partner', () => {
     // The walk really reached the files that write these screens.
     for (const file of ['components/reapCheckout/ReapCheckoutPanel.tsx', 'app/api/reap-checkout/route.ts', 'app/layout.tsx']) {
       expect(sourceFiles).toContain(path.normalize(file));
     }
     const found = sourceFiles.flatMap((file) =>
       sourceTexts(file, readFileSync(path.join(SRC, file), 'utf8')).filter(names).map((text) => `${file}: ${text}`));
-    expect(found).toEqual([`components/reapCheckout/ReapCheckoutPanel.tsx: ${CONSENT_TEXT}`]);
+    expect(found).toEqual([]);
   });
 
   it('the recorded gateway answer names the partner in no sentence', () => {
@@ -110,7 +113,7 @@ function renderPanel(create: () => Response) {
       productTitle="Silky Matte Lip Ink"
       merchantDomain="shop.example"
       market="US"
-      terms={{ url: 'https://pivota.cc/terms', version: reapConsentVersion({} as NodeJS.ProcessEnv) }}
+      terms={{ url: 'https://pivota.cc/terms' }}
       storeLabel="Shop"
       fetchImpl={(async (url: string) => (url === '/api/reap-checkout/session' ? answer({ scope: 'test-buyer-scope' }) : create())) as unknown as typeof fetch}
       openWindow={vi.fn()}
@@ -143,12 +146,12 @@ describe('rendered checkout screens', () => {
   beforeEach(() => localStorage.clear());
   afterEach(() => { cleanup(); localStorage.clear(); });
 
-  it('the form: only the consent box names the partner, in its sentence and its version tag', () => {
+  it('the form: the consent sentence is the one its recorded version stands for, and shows no version', () => {
     renderPanel(() => answer({}));
-    const consent = screen.getByTestId('reap-consent-text');
-    // What the buyer agrees to today. Changing it is a consent decision, not a wording fix.
-    expect(squash(consent.textContent || '')).toBe(`I agree to Pivota's terms (version reap-agentic-v1) ${CONSENT_TEXT}`);
-    consent.remove();
+    // Changing this sentence is a consent decision: it needs a new version with it.
+    expect(squash(screen.getByTestId('reap-consent-text').textContent || '')).toBe(CONSENT_TEXT);
+    expect(reapConsentVersion({} as NodeJS.ProcessEnv)).toBe(CONSENT_VERSION);
+    expect(buyerText()).not.toContain(CONSENT_VERSION);
     expect(buyerText()).toMatch(/Checkout with our payment partner/);
     expect(buyerText()).not.toMatch(/reap|prava/i);
   });

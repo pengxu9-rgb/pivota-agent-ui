@@ -29,6 +29,13 @@ describe('buyer identity established before create', () => {
     const again = await SESSION(req('/session', {}, first.cookie)); expect((await again.json()).scope).toBe(first.scope);
     expect(fetchMock).not.toHaveBeenCalled();
   });
+  it('names the consent version a create made now records', async () => {
+    const res = await SESSION(req('/session')); const cookie = cookieOf(res); const { scope, consent_version } = await res.json();
+    expect(consent_version).toBe('pivota-checkout-v2');
+    expect((await CREATE(req('', { ...payload, buyer_scope: scope }, cookie))).status).toBe(200);
+    const sent = JSON.parse(String((fetchMock.mock.calls[0][1] as RequestInit).body));
+    expect(sent.params.arguments.checkout.buyer.consent_version).toBe(consent_version);
+  });
   it('rejects cross-site bootstrap without establishing any identity', async () => {
     const res = await SESSION(req('/session', {}, undefined, 'https://evil.example'));
     expect(res.status).toBe(403); expect(res.headers.get('set-cookie')).toBeNull(); expect(fetchMock).not.toHaveBeenCalled();

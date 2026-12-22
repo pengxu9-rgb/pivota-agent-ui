@@ -144,10 +144,27 @@ export function reapTermsUrl(env: NodeJS.ProcessEnv = process.env): string {
   return /^https:\/\/[^\s]+$/.test(raw) ? raw : 'https://pivota.cc/terms';
 }
 
-/** The tag of the terms the buyer accepts in the demo form. ≤ 32 printable characters. */
+/**
+ * The version recorded with each purchase: it stands for the consent sentence in ReapCheckoutPanel and the terms it
+ * links to. Change either and this must change too. ≤ 32 printable characters. A configured value wins, so an
+ * environment that sets an older one records that under the new sentence.
+ */
 export function reapConsentVersion(env: NodeJS.ProcessEnv = process.env): string {
   const raw = String(env.REAP_CHECKOUT_CONSENT_VERSION || '').trim();
-  return raw && raw.length <= 32 && /^[\x21-\x7e]+$/.test(raw) ? raw : 'reap-agentic-v1';
+  return isConsentVersion(raw) ? raw : 'pivota-checkout-v2';
+}
+
+export function isConsentVersion(value: unknown): value is string {
+  return typeof value === 'string' && /^[\x21-\x7e]{1,32}$/.test(value);
+}
+
+/**
+ * The version an OPEN purchase was opened with. Resuming must send that one, not today's: the buyer accepted it, and
+ * the backend refuses any other. The browser keeps it with the attempt; an attempt saved before that existed was
+ * opened with `reap-agentic-v1`.
+ */
+export function acceptedConsentVersion(value: unknown): string {
+  return isConsentVersion(value) ? value : 'reap-agentic-v1';
 }
 
 /** Explicit pilot routes only. A malformed entry refuses the entire profile. */
