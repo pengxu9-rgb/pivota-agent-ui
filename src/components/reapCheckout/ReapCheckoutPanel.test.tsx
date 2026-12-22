@@ -164,7 +164,7 @@ describe('ReapCheckoutPanel', () => {
     const banner = screen.getByTestId('reap-deadline-banner');
     expect(banner.getAttribute('role')).toBe('alert');
     expect(banner.textContent).toMatch(/Approve within 5 minutes/);
-    expect(banner.textContent).toMatch(/Reap's page may show a longer timer/);
+    expect(banner.textContent).toMatch(/Our payment partner's page may show a longer timer/);
     expect(screen.getByTestId('reap-pay-note').textContent).toMatch(/Pivota never sees or stores your card/);
     expect(document.querySelector('iframe')).toBeNull();
     expect(document.querySelector('input[autocomplete^="cc-"]')).toBeNull();
@@ -210,25 +210,25 @@ describe('ReapCheckoutPanel', () => {
     expect(openWindow).toHaveBeenCalledWith('https://pay.prava.space/enroll/3fa85f64');
   });
 
-  it('card setup marks an "Add card" step, never "Approve on Reap"', async () => {
+  it('card setup marks an "Add card" step, never "Approve order"', async () => {
     renderPanel(scriptedFetch(needsEnrollmentCheckout()));
     await fillAndSubmit();
     await screen.findByTestId('reap-continue');
     const current = screen.getByRole('list', { name: 'Checkout progress' }).querySelector('[aria-current="step"]');
     expect(current?.textContent).toBe('Add card');
-    expect(screen.getByRole('list', { name: 'Checkout progress' }).textContent).not.toMatch(/Approve on Reap/);
+    expect(screen.getByRole('list', { name: 'Checkout progress' }).textContent).not.toMatch(/Approve order/);
   });
 
-  it('the approval phase marks the "Approve on Reap" step', async () => {
+  it('the approval phase marks the "Approve order" step', async () => {
     renderPanel(scriptedFetch(awaitingApprovalCheckout()));
     await fillAndSubmit();
     await screen.findByTestId('reap-continue');
     expect(screen.getByRole('list', { name: 'Checkout progress' }).querySelector('[aria-current="step"]')?.textContent)
-      .toBe('Approve on Reap');
+      .toBe('Approve order');
   });
 
   it.each([
-    ['processing', processingCheckout(), /Reap is placing your order/],
+    ['processing', processingCheckout(), /Our payment partner is placing your order/],
     ['deadline_passed', deadlinePassedCheckout(), /approval window closed/],
   ])('%s', async (phase, checkout, text) => {
     renderPanel(scriptedFetch(checkout));
@@ -714,7 +714,7 @@ describe('ReapCheckoutPanel', () => {
     expect(readActiveCheckoutId(PRODUCT_ID)).not.toBeNull();
   });
 
-  it('C4: the consent names the terms link and the version tag that is recorded', async () => {
+  it('C4: the consent links to the terms', async () => {
     render(
       <ReapCheckoutPanel
       expectedMoney={{expected_unit_price_minor:1399,expected_currency:"USD"}}
@@ -722,14 +722,13 @@ describe('ReapCheckoutPanel', () => {
         productTitle="Silky Matte Lip Ink"
         merchantDomain="judydoll.com"
         market="US"
-        terms={{ url: 'https://pivota.cc/terms', version: 'reap-agentic-v1' }}
+        terms={{ url: 'https://pivota.cc/terms' }}
         fetchImpl={vi.fn() as unknown as typeof fetch}
       />,
     );
     const link = await screen.findByTestId('reap-terms-link');
     expect(link.getAttribute('href')).toBe('https://pivota.cc/terms');
     expect(link.getAttribute('rel')).toMatch(/noopener/);
-    expect(screen.getByTestId('reap-consent-text').textContent).toMatch(/version reap-agentic-v1/);
   });
 
   it('A: the PDP quantity is sent to create_checkout (the quote prices it)', async () => {
@@ -1217,6 +1216,25 @@ describe('stage-safe enrollment continuation', () => {
     expect(JSON.parse(String(calls[1][1].body))).toEqual(body);
     expect(readActiveCheckoutId(PRODUCT_ID)).toBe(id);
     expect(JSON.stringify(Object.values(localStorage))).not.toMatch(/ada@example|Lovelace|Brannan/);
+  });
+  it.each([
+    ['pivota-checkout-v1', 'pivota-checkout-v1'],
+    [undefined, undefined],
+  ])('a checkout opened under consent version %s resumes with it although new ones record another', async (opened, sent) => {
+    // The session names the version in force; the server decides what an attempt without one was opened with.
+    const session = (version?: string) => jsonResponse({ scope: 'test-buyer-scope', ...(version ? { consent_version: version } : {}) });
+    const panel = (fetchImpl: typeof fetch) => render(<ReapCheckoutPanel expectedMoney={{expected_unit_price_minor:1399,expected_currency:"USD"}} productId={PRODUCT_ID}
+      productTitle="Silky Matte Lip Ink" merchantDomain="judydoll.com" market="US" fetchImpl={fetchImpl} openWindow={vi.fn()} now={() => NOW} newIdempotencyKey={() => 'idem-key-0001'} />);
+    panel((async (url: string) => url.endsWith('/session') ? session(opened) : jsonResponse({ checkout: viewOf(needsEnrollmentCheckout()) })) as typeof fetch);
+    await fillAndSubmit(); await screen.findByTestId('reap-status');
+    expect(JSON.parse(localStorage.getItem(ATTEMPT_PREFIX + PRODUCT_ID)!).consentVersion).toBe(opened);
+    cleanup();
+    const later = vi.fn(async (url: string, _init?: RequestInit) => url.endsWith('/session') ? session('pivota-checkout-v2')
+      : jsonResponse({ checkout: url.endsWith('/resume') ? viewOf(awaitingApprovalCheckout()) : paused() }));
+    panel(later as unknown as typeof fetch); await screen.findByTestId('reap-contact-reentry');
+    await fillAndSubmit(); await screen.findByTestId('reap-continue');
+    const resume = later.mock.calls.find(([url]) => url.endsWith('/resume'))!;
+    expect(JSON.parse(String(resume[1]!.body)).consent_version).toBe(sent);
   });
   it('changed re-entry details cannot prepare, mint a key, or resume', async () => {
     renderPanel(scriptedFetch(needsEnrollmentCheckout())); await fillAndSubmit('OLD'); await screen.findByTestId('reap-status'); cleanup();

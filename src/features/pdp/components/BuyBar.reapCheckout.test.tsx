@@ -53,14 +53,14 @@ describe('buy bar with Reap', () => {
   it.each([
     ['mobile', BeautyMobileBuyBar],
     ['desktop', BeautyDesktopBuyBox],
-  ] as const)('%s: secondary store button then primary "Checkout with Reap"; each calls its own handler; quantity passed', (_l, Bar) => {
+  ] as const)('%s: secondary store button then primary "Checkout"; each calls its own handler; quantity passed', (_l, Bar) => {
     const onBuyNow = vi.fn();
     const onOpen = vi.fn();
     render(<Bar {...base} quantity={3} onBuyNow={onBuyNow} reapCheckout={{ onOpen }} />);
     const secondary = screen.getByTestId('buybar-store-secondary');
     const primary = screen.getByTestId('buybar-reap-primary');
     expect(secondary.compareDocumentPosition(primary) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(primary.textContent?.trim()).toBe('Checkout with Reap');
+    expect(primary.textContent?.trim()).toBe('Checkout');
     fireEvent.click(primary);
     expect(onOpen).toHaveBeenCalledWith(3);
     expect(onBuyNow).not.toHaveBeenCalled();

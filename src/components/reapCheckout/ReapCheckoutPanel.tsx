@@ -2,7 +2,7 @@
 import { readExpectedMoney, type ExpectedMoney } from '@/lib/reapCheckout/expectedMoney';
 import { readSelection } from '@/lib/reapCheckout/selection';
 
-// The "Checkout with Reap" flow for ONE product: buyer details -> quote -> hand-off to Reap's own page ->
+// The payment-partner checkout flow for ONE product: buyer details -> quote -> hand-off to Reap's own page ->
 // status. Rendered inside the PDP's ResponsiveSheet by ReapCheckoutEntry.
 //
 // Guards this component keeps (see lib/reapCheckout/*):
@@ -16,7 +16,7 @@ import { isCheckoutForItem, type ReapCheckoutView, type ReapTotalRow } from '@/l
 import { vetReapHostedUrl } from '@/lib/reapCheckout/hostedUrl';
 import { formatMinorAmount } from '@/lib/reapCheckout/formatMinor';
 import { MAX_OFFER_CODE_CODE_POINTS, validateReapCreateBody } from '@/lib/reapCheckout/createRequest';
-import { ATTEMPT_PREFIX, readAttempt, writeAttempt, requestFingerprint, withAttemptLock } from '@/lib/reapCheckout/attempt';
+import { ATTEMPT_PREFIX, type Attempt, readAttempt, writeAttempt, requestFingerprint, withAttemptLock } from '@/lib/reapCheckout/attempt';
 import { fetchReapCheckout, useReapCheckoutPoll, latestCheckoutReadGeneration } from './useReapCheckoutPoll';
 
 // The open checkout for a product survives the sheet closing, a reload, AND a new tab (the buyer may come
@@ -50,8 +50,8 @@ export type ReapCheckoutPanelProps = {
   storeLabel?: string | null;
   /** The quantity chosen on the PDP; sent to create_checkout so the merchant's quote prices it. 1..10. */
   quantity?: number;
-  /** The terms the buyer accepts: shown as a link with its version tag, which is what is recorded. */
-  terms?: { url: string; version: string } | null;
+  /** The terms the buyer accepts, shown as a link. The server records the consent version; the buyer is not shown it. */
+  terms?: { url: string } | null;
   /** Test seams. */
   fetchImpl?: typeof fetch;
   openWindow?: (url: string) => void;
@@ -222,7 +222,7 @@ export function DeadlineBanner({ iso, now }: { iso: string | null; now: () => nu
         {at <= now() ? 'The approval window closed' : <>Approve within {mins <= 1 ? '1 minute' : `${mins} minutes`} — by {clock}</>}
       </p>
       <p className="mt-1 text-xs text-amber-900">
-        Reap&apos;s page may show a longer timer. This deadline — the merchant&apos;s quote — is the one that counts:
+        Our payment partner&apos;s page may show a longer timer. This deadline — the merchant&apos;s quote — is the one that counts:
         after it, do not approve through an old link. We will confirm the final status before you try again.
       </p>
     </div>
@@ -230,7 +230,7 @@ export function DeadlineBanner({ iso, now }: { iso: string | null; now: () => nu
 }
 
 const PAY_NOTE =
-  'Reap, our payment partner, handles your card on its own secure page. Pivota never sees or stores your card details, and nothing is charged until you approve the total there.';
+  'Our payment partner handles your card on its own secure page. Pivota never sees or stores your card details, and nothing is charged until you approve the total there.';
 
 function HandOff({
   view,
@@ -253,8 +253,8 @@ function HandOff({
   if (!url) {
     return (
       <p className="text-sm font-medium text-red-700" data-testid="reap-link-refused">
-        We couldn&apos;t verify this payment link as Reap&apos;s, so we won&apos;t open it. Please try again in a
-        moment; if you already approved a payment on Reap, check your email before trying again.
+        We couldn&apos;t verify this link as our payment partner&apos;s, so we won&apos;t open it. Please try again in a
+        moment; if you already approved a payment on our payment partner&apos;s page, check your email before trying again.
       </p>
     );
   }
@@ -347,7 +347,7 @@ function StatusView({
     );
   }
   // Saving a card is not approval: the second step names what the buyer is doing in this phase.
-  const steps = ['Pricing', view.phase === 'needs_card' ? 'Add card' : 'Approve on Reap', 'Placing order', 'Done'];
+  const steps = ['Pricing', view.phase === 'needs_card' ? 'Add card' : 'Approve order', 'Placing order', 'Done'];
   const stepIndex =
     view.phase === 'preparing' ? 0
       : view.phase === 'needs_card' || view.phase === 'awaiting_approval' ? 1
@@ -394,7 +394,7 @@ function StatusView({
       {view.phase === 'unknown' ? <p data-testid="reap-unknown" className="text-sm text-amber-700">Checkout status is unavailable. {mayHavePaid ? 'Payment may have been taken. ' : ''}Do not start another checkout while we confirm this attempt.</p> : null}
       {view.phase === 'needs_card' ? (
         <div className="space-y-3">
-          <p className="text-sm font-medium">Add a card on Reap&apos;s secure page to continue.</p>
+          <p className="text-sm font-medium">Add a card on our payment partner&apos;s secure page to continue.</p>
           <p className="text-sm text-muted-foreground">Saving a card does not approve this order. After saving it, return to this Pivota tab. We will check the card status and show a separate step to approve your order total.</p>
           <QuoteSummary view={view} />
           <HandOff view={view} openWindow={openWindow} label="Add card securely" now={now} />
@@ -405,7 +405,7 @@ function StatusView({
       {view.phase === 'awaiting_approval' ? (
         <div className="space-y-3">
           <DeadlineBanner iso={view.approvalDeadline || view.expiresAt} now={now} />
-          <p className="text-sm font-medium">Your total is ready. Review and approve it on Reap.</p>
+          <p className="text-sm font-medium">Your total is ready. Review and approve it on our payment partner&apos;s page.</p>
           <QuoteSummary view={view} />
           <OfferCodeNote view={view} />
           <HandOff view={view} openWindow={openWindow} label="Review and approve order" now={now} />
@@ -420,7 +420,7 @@ function StatusView({
           <p className="text-sm font-semibold">The approval window closed</p>
           <p className="text-sm text-muted-foreground" data-testid="reap-deadline-passed-copy">
             {mayHavePaid
-              ? 'Confirming the final status… If you approved on Reap, check your email or card statement before trying again.'
+              ? 'Confirming the final status… If you approved on our payment partner’s page, check your email or card statement before trying again.'
               : 'Nothing was charged. Confirming the final status…'}
           </p>
         </div>
@@ -429,8 +429,8 @@ function StatusView({
       {view.phase === 'processing' ? (
         <div className="space-y-2">
           <p className="flex items-center gap-2 text-sm font-medium">
-            <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> Approved. Reap is placing your order with the
-            merchant…
+            <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> Approved. Our payment partner is placing your
+            order with the merchant…
           </p>
           <QuoteSummary view={view} />
         </div>
@@ -446,7 +446,7 @@ function StatusView({
           ) : null}
           <QuoteSummary view={view} />
           <p className="text-xs text-muted-foreground">
-            {view.environment === 'live' ? 'The merchant will email your confirmation and shipping updates. Payment was handled by Reap.' : view.environment === 'sandbox' ? 'This sandbox result alone does not establish a real merchant order or shipment. Confirm whether this run was simulated.' : 'Environment unconfirmed. This result alone does not establish a real merchant order or shipment.'}
+            {view.environment === 'live' ? 'The merchant will email your confirmation and shipping updates. Payment was handled by our payment partner.' : view.environment === 'sandbox' ? 'This sandbox result alone does not establish a real merchant order or shipment. Confirm whether this run was simulated.' : 'Environment unconfirmed. This result alone does not establish a real merchant order or shipment.'}
           </p>
         </div>
       ) : null}
@@ -788,7 +788,7 @@ export function ReapCheckoutPanel(props: ReapCheckoutPanelProps) {
           continuationDispatchedId = active;
           const res = await fetchImpl(`/api/reap-checkout/${encodeURIComponent(active!)}/resume`, {
             method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({ ...payload, idempotency_key: existing!.key, buyer_scope: existing!.scope }),
+            body: JSON.stringify({ ...payload, idempotency_key: existing!.key, buyer_scope: existing!.scope, ...(existing!.consentVersion ? { consent_version: existing!.consentVersion } : {}) }),
           });
           const body = await res.json().catch(() => null);
           if (!res.ok || !body?.checkout || body.checkout.id !== active || !isCheckoutForItem(body.checkout, props.productId)) {
@@ -803,8 +803,11 @@ export function ReapCheckoutPanel(props: ReapCheckoutPanelProps) {
           poll.reset(body.checkout as ReapCheckoutView);
           return;
         }
-        const attempt = existing && existing.scope === sessionBody.scope && existing.fingerprint === fingerprint
+        const recovering = existing?.resolved === false;
+        const base: Attempt = existing && existing.scope === sessionBody.scope && existing.fingerprint === fingerprint
           ? existing : { fingerprint, key: newKey(), scope: sessionBody.scope, resolved: false, ...(payload.item_source ? { itemSource:payload.item_source } : {}), ...(payload.selection ? {selection:payload.selection} : {}), ...(originalMoney ? {expectedMoney:originalMoney} : {}) };
+        // A new create records today's consent version; one being recovered keeps the version it was sent with.
+        const attempt: Attempt = recovering ? base : { ...base, consentVersion: sessionBody.consent_version };
         writeAttempt(props.productId, { ...attempt, resolved: false });
         setPendingAttempt(true);
         const res = await fetchImpl('/api/reap-checkout', {
@@ -1026,7 +1029,7 @@ export function ReapCheckoutPanel(props: ReapCheckoutPanelProps) {
     <div className="space-y-4 p-4" data-testid="reap-panel">
       <div className="flex items-start justify-between gap-3">
         <div>
-          <p className="text-xs uppercase tracking-wide text-muted-foreground">Checkout with Reap</p>
+          <p className="text-xs uppercase tracking-wide text-muted-foreground">Checkout with our payment partner</p>
           <p className="text-sm font-semibold text-foreground">{(!itemMismatch && poll.view?.lineItems[0]?.title) || props.productTitle}</p>
           {!pendingAttempt && !poll.view && props.variantLabel ? (
             <p className="text-xs text-muted-foreground">Selected size: {props.variantLabel}</p>
@@ -1060,7 +1063,7 @@ export function ReapCheckoutPanel(props: ReapCheckoutPanelProps) {
           <p className="text-sm font-semibold">We couldn&apos;t load your open checkout just now.</p>
           <p className="text-sm text-muted-foreground" data-testid="reap-restore-failed-copy">
             {mayHavePaid
-              ? 'Nothing has been lost. If you approved a payment on Reap, check your email or card statement before trying again.'
+              ? 'Nothing has been lost. If you approved a payment on our payment partner’s page, check your email or card statement before trying again.'
               : 'Status is unavailable. Do not start another checkout until this attempt is confirmed.'}
           </p>
           <button
@@ -1105,7 +1108,7 @@ export function ReapCheckoutPanel(props: ReapCheckoutPanelProps) {
         <div className="space-y-3" data-testid="reap-fallback" data-kind={fallback.kind}>
           {fallback.kind === 'not_reap' ? (
             <>
-              <p className="text-sm font-semibold">Checkout through Reap isn&apos;t available for this item right now.</p>
+              <p className="text-sm font-semibold">Checkout through our payment partner isn&apos;t available for this item right now.</p>
               {fallback.offerCodeNotApplied ? (
                 <p className="text-sm text-amber-700" data-testid="reap-offer-code" data-outcome="not_applied_invalid">
                   Code not applied.
@@ -1124,7 +1127,7 @@ export function ReapCheckoutPanel(props: ReapCheckoutPanelProps) {
             <p className="text-sm font-semibold">Sandbox checkout is paused. This checkout was not created.</p>
           ) : fallback.kind === 'not_available' ? (
             <>
-              <p className="text-sm font-semibold">Checkout through Reap isn&apos;t available for this item right now.</p>
+              <p className="text-sm font-semibold">Checkout through our payment partner isn&apos;t available for this item right now.</p>
               <p className="text-sm text-muted-foreground">This checkout cannot continue. No other checkout route will be opened.</p>
             </>
           ) : fallback.kind === 'retired' ? (
@@ -1193,8 +1196,8 @@ export function ReapCheckoutPanel(props: ReapCheckoutPanelProps) {
               >
                 terms
               </a>
-              {props.terms?.version ? <> (version {props.terms.version})</> : null} for purchases completed
-              through Reap. Reap handles payment on its own page; Pivota never sees my card.
+              {' '}for purchases completed through our payment partner. Our payment partner handles payment on its
+              own page; Pivota never sees my card.
               {errFor('consent') ? <span className="block text-red-700">{errFor('consent')}</span> : null}
             </span>
           </label>

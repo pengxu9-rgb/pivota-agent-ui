@@ -42,7 +42,7 @@ export function BeautyDesktopBuyBox({
   isExternalPurchase?: boolean;
   externalRetailerLabel?: string | null;
   /**
-   * Reap checkout demo (links-out PDPs only). When set, "Checkout with Reap" becomes the primary CTA, to the
+   * Reap checkout demo (links-out PDPs only). When set, its "Checkout" becomes the primary CTA, to the
    * RIGHT of a secondary "View at <store>". When null (the default: flags off, or a merchant outside the
    * demo) this component renders exactly what it rendered before the demo existed.
    */
@@ -61,7 +61,7 @@ export function BeautyDesktopBuyBox({
 
   return (
     <div className="mt-5 px-[18px]">
-      {/* Reap mode wraps: the stepper stays on the left, then [store | Checkout with Reap] on a full-width row. */}
+      {/* Reap mode wraps: the stepper stays on the left, then [store | Checkout] on a full-width row. */}
       <div className={reapMode ? 'flex flex-wrap items-center gap-2.5' : 'flex items-center gap-2.5'}>
         {/* Qty stepper */}
         <div className="flex flex-shrink-0 items-center overflow-hidden rounded-full border-[1.5px] border-border bg-white">
@@ -139,7 +139,7 @@ export function BeautyDesktopBuyBox({
               style={{ background: 'var(--pv-gradient-primary, linear-gradient(135deg, #534AB7 0%, #7B6FD4 50%, #1D9E75 100%))' }}
             >
               <ShieldCheck className="h-4 w-4 shrink-0" aria-hidden="true" />
-              Checkout with Reap
+              Checkout
             </button>
           </div>
         ) : (

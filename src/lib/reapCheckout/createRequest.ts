@@ -1,5 +1,5 @@
 import { readExpectedMoney, type ExpectedMoney } from './expectedMoney';
-// The buyer's "Checkout with Reap" form -> the UCP `create_checkout` arguments the gateway's Reap lane reads
+// The buyer's payment-partner checkout form -> the UCP `create_checkout` arguments the gateway's Reap lane reads
 // (PIVOTA-Agent docs/reap-agentic-lane.md §5.1). Pure: no env, no network, so every rule is testable.
 //
 // Original expected money constrains what the buyer was shown; it never prices an item,

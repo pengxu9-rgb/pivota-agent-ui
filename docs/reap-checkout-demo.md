@@ -2,7 +2,7 @@
 
 # Reap checkout demo: runbook
 
-This runbook is for demoing "Checkout with Reap" to partners from a laptop: the Tier B (cart-link) lane,
+This runbook is for demoing the payment-partner "Checkout" to partners from a laptop: the Tier B (cart-link) lane,
 against a **non-production** gateway and backend. This repository is public, so the page is deliberately
 generic. Environment-specific setup lives in the **operator notes**, which are kept outside git and never
 committed:
@@ -32,19 +32,19 @@ committed:
 
 | # | Screen | Shot |
 |---|---|---|
-| 1 | The product page of a links-out merchant. **"Checkout with Reap"** is the primary (filled) button in the purchase bar, to the right of a secondary outlined store button. The bar shows **no price or total**: nothing is known until the merchant quotes the buyer's address. Below 560 px the store button reads "Visit store", and below 440 px it shows its icon only. | `reap-checkout-demo/01-pdp-buy-with-reap.jpg` (390 px), `01b-pdp-buy-with-reap-375.jpg` (375 px) |
-| 2 | A sheet shows the quantity chosen on the page, and asks for shipping details (postcode required), an optional **offer code** and the terms. The terms are a link plus the version tag that gets recorded. There is no card field. | `02-form.jpg`, `03-form-filled-offer-code.jpg` |
+| 1 | The product page of a links-out merchant. **"Checkout"** is the primary (filled) button in the purchase bar, to the right of a secondary outlined store button. The bar shows **no price or total**: nothing is known until the merchant quotes the buyer's address. Below 560 px the store button reads "Visit store", and below 440 px it shows its icon only. | `reap-checkout-demo/01-pdp-buy-with-reap.jpg` (390 px), `01b-pdp-buy-with-reap-375.jpg` (375 px) |
+| 2 | A sheet shows the quantity chosen on the page, and asks for shipping details (postcode required), an optional **offer code** and the terms. The terms are a link; the consent version is recorded with the purchase and not shown. There is no card field. | `02-form.jpg`, `03-form-filled-offer-code.jpg` |
 | 3 | "Getting your total from the merchant…" takes about 30–45 s. | `04-preparing-quote.jpg` |
 | 4 | **The quote**, the **only place a total appears**. It shows the checkout's own rows: Items, Shipping, Tax (or "Tax included in prices"), **Discount (negative)** and Total, plus "Offer code applied" or "Code not applied". | `05-awaiting-approval-quote.jpg`, `14-awaiting-tax-included-sgd.jpg` |
-| 5 | A prominent **"Approve within 5 minutes — by HH:MM"** banner. Reap's page may show a longer timer, but ours is the one that counts. Below it, **"Continue to secure payment"** opens Reap's own page in a **new tab**, with a note that Reap handles the card and Pivota never sees it. | `06-awaiting-approval-handoff.jpg` |
+| 5 | A prominent **"Approve within 5 minutes — by HH:MM"** banner. Reap's page may show a longer timer, but ours is the one that counts. Below it, **"Continue to secure payment"** opens Reap's own page in a **new tab**, with a note that our payment partner handles the card and Pivota never sees it. | `06-awaiting-approval-handoff.jpg` |
 | 5b | First-time buyer: Reap asks for a card first. | `09-needs-card.jpg` |
 | 6 | The buyer approves on Reap and comes back; the tab refreshes itself on focus. | — |
-| 7 | "Approved. Reap is placing your order…" | `07-processing.jpg` |
+| 7 | "Approved. Our payment partner is placing your order…" | `07-processing.jpg` |
 | 8 | **"Order placed"** with the merchant order reference. | `08-completed-order-reference.jpg` |
 | — | **Before the buyer is handed Reap's page**, every other ending (expired, refused, failed — e.g. the quote window lapsed, a dead card enrollment) says "nothing was charged" and offers "Start a new checkout". | `10`–`13` |
 | — | **Once the buyer has clicked "Continue to secure payment"** (or approval was seen), ANY non-completed ending — including expired and "approval window lapsed", which the backend infers without asking Reap — says "We couldn't confirm your order. Check your email or card statement before trying again", with **no** retry; "Start as a new buyer" stays a secondary link under that check. | `17-failed-uncertain-no-retry.jpg` |
 | — | The checkout disappeared (404): before a hand-off, "This checkout is no longer available"; after a hand-off, the same "couldn't confirm" answer, and the checkout is remembered. Never a live pay button. | — |
-| — | Reap declined (not eligible, the purchasability gate declined, or the backend refused): "Checkout through Reap isn't available…" and **Visit store**. | `16-not-reap-visit-store.jpg` |
+| — | Reap declined (not eligible, the purchasability gate declined, or the backend refused): "Checkout through our payment partner isn't available…" and **Visit store**. | `16-not-reap-visit-store.jpg` |
 | — | The item would be sold by a different seller, or its seller can't be confirmed: "This item isn't available here from judydoll.com", and **only** "Visit judydoll.com" (built from our config). Nothing is opened or charged. | `18-seller-mismatch-visit-configured-merchant.jpg` |
 | — | The payment link is not Reap's: it is refused and never opened. | `15-link-not-reap-refused.jpg` |
 
@@ -79,7 +79,7 @@ Set these in the UI checkout, in git-ignored files only:
 | `REAP_CHECKOUT_GATEWAY_BASE_URL` | `http://127.0.0.1:<proxy port>`, which must be loopback |
 | `REAP_CHECKOUT_AGENT_API_KEY` | the demo agent's key (`ak_live_<64 hex>`); type it into the file yourself, never paste it anywhere else |
 | `REAP_CHECKOUT_DEMO_MERCHANTS` | `domain:MARKET[:merchant_id][,…]` |
-| `REAP_CHECKOUT_TERMS_URL`, `REAP_CHECKOUT_CONSENT_VERSION` | optional; defaults `https://pivota.cc/terms`, `reap-agentic-v1` |
+| `REAP_CHECKOUT_TERMS_URL`, `REAP_CHECKOUT_CONSENT_VERSION` | optional; defaults `https://pivota.cc/terms`, `pivota-checkout-v2`. A configured version replaces the default, so remove an old one |
 | `REAP_DEMO_USER_JWT_*` | written by the keygen below |
 
 - **Merchants:** the domain is the seller the buyer is shown. It is sent as `checkout.reap.expected_merchant_domain` and must equal the seller the gateway publishes. The optional `merchant_id` is the `<merchant>` segment of the catalog product key. When it is set and the gateway publishes a `reap.merchant_id`, the two must agree. A `reap.merchant_id` published as two different values, or malformed, is refused whether or not an id is configured. External-seed rows publish no merchant id, so leave it out for them.

@@ -29,7 +29,7 @@ describe('Beauty buy-box CTAs', () => {
       const handoff = screen.getByRole('button', { name: 'View at retailer' });
       expect(handoff).toBeEnabled();
       expect(handoff).not.toHaveTextContent(/[·$]/);
-      expect(screen.queryByRole('button', { name: /Checkout with Reap/ })).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Checkout' })).toBeNull();
       expect(screen.queryByRole('button', { name: 'Add to bag' })).toBeNull();
     });
     it('includes quantity and shipping without rounding to dollars', () => {

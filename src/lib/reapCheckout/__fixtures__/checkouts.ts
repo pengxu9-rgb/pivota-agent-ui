@@ -69,7 +69,7 @@ const LANE = {
   code: 'reap.lane',
   path: '$',
   content:
-    "This checkout is fulfilled through Reap, a payment partner: the buyer enters a card and approves the total on Reap's own pages, and Reap places the order with the merchant. Pivota never receives card details and does not hold or move money.",
+    "This checkout is fulfilled through our payment partner: the buyer enters a card and approves the total on the partner's own pages, and the partner places the order with the merchant. Pivota never receives card details and does not hold or move money.",
   content_type: 'plain',
 };
 
@@ -132,7 +132,7 @@ export function resolvingCheckout(opts: { code?: string; id?: string } = {}) {
     ...(opts.id ? { id: opts.id } : {}),
     status: 'incomplete',
     messages: [
-      info('reap.resolving', 'Pivota has opened this purchase with the payment partner (Reap) and is confirming the item with the merchant. Nothing is charged. Poll get_checkout for the next step.'),
+      info('reap.resolving', 'Pivota has opened this purchase with the payment partner and is confirming the item with the merchant. Nothing is charged. Poll get_checkout for the next step.'),
       info('reap.poll_after_seconds', '5'),
       LANE,
     ],

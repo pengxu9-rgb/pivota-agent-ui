@@ -1,7 +1,7 @@
 'use client';
 import { snapshotDisplayedMoney, type ExpectedMoney } from '@/lib/reapCheckout/expectedMoney';
 
-// "Checkout with Reap" as the primary CTA of a links-out PDP's purchase bar — demo only.
+// The payment-partner "Checkout" button as the primary CTA of a links-out PDP's purchase bar — demo only.
 //
 // FLAG OFF (NEXT_PUBLIC_REAP_CHECKOUT_DEMO unset, the default): renders null and makes NO request,
 // so the PDP is exactly today's. Flag on: asks /api/reap-checkout/config once per page load (404
@@ -24,7 +24,7 @@ import {
 // Lazy: a PDP only downloads the checkout panel when the demo is on AND the buyer opens it.
 const ReapCheckoutPanel = lazy(() => import('./ReapCheckoutPanel').then((m) => ({ default: m.ReapCheckoutPanel })));
 
-type DemoConfig = { merchants: DemoMerchant[]; terms: { url: string; version: string } | null };
+type DemoConfig = { merchants: DemoMerchant[]; terms: { url: string } | null };
 const EMPTY_CONFIG: DemoConfig = { merchants: [], terms: null };
 
 type OfferLike = Record<string, unknown> | null | undefined;
@@ -45,9 +45,7 @@ function loadDemoConfig(): Promise<DemoConfig> {
         if (!res.ok) throw new Error(`config ${res.status}`);
         const body = await res.json();
         const terms =
-          body?.terms && typeof body.terms.url === 'string' && typeof body.terms.version === 'string'
-            ? { url: body.terms.url as string, version: body.terms.version as string }
-            : null;
+          body?.terms && typeof body.terms.url === 'string' ? { url: body.terms.url as string } : null;
         return { merchants: Array.isArray(body?.merchants) ? (body.merchants as DemoMerchant[]) : [], terms };
       })
       .catch(() => {
@@ -105,7 +103,7 @@ export type ReapCheckoutEntryProps = {
 };
 
 /**
- * The demo entry as data for the PDP's own purchase bar: `cta` is non-null only when "Checkout with Reap"
+ * The demo entry as data for the PDP's own purchase bar: `cta` is non-null only when that "Checkout"
  * should be offered (flag on, server switch on, demo merchant, not gate-declined), and `sheet` is the
  * checkout sheet to render once anywhere in the page. With the flag off, `cta` is null, `sheet` is null
  * and no request is made — the bar renders exactly what it renders on main.
